@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "core/Pairing.hpp"
+#include "core/PhotonEnergyCorrection.hpp"
 #include "stageB_bin/PoolGrid.hpp"
 #include "vertex/VzCorrector.hpp"
 
@@ -217,6 +218,19 @@ struct Cuts {
     /// is no hard-coded table behind it; each polarity block carries its own
     /// windows, and load() reads only the block it was asked for.
     pi0::vertex::VertexCuts vertex{};
+
+    /// The photon energy correction (v1.1.0), from /polarities/<polarity>/photon_energy_correction.
+    /// One (a, b, c) per target; `enabled` is the block's switch and is copied into each target's
+    /// PhotonEnergyCorrection. Applied in stageB_bin only (both passes), never in Stage A or make_grid.
+    /// See core/PhotonEnergyCorrection.hpp for the definition.
+    struct {
+        bool enabled{};
+        PhotonEnergyCorrection ld2{}, cxc{}, cu{}, sn{};
+    } photon_energy_correction;
+
+    /// The correction for one target ("LD2", "CxC", "Cu" or "Sn", as Stage A's provenance spells it).
+    /// 	hrows std::runtime_error for any other name.
+    [[nodiscard]] PhotonEnergyCorrection photon_energy_correction_for(const std::string& target) const;
 
     /// Parse `json_path` and return a fully populated Cuts for one torus polarity.
     ///

@@ -3,6 +3,40 @@
 One entry per patch, newest first. The version is the one in `meson.build` and
 `python/pi0/__init__.py`, and the git tag of the commit that applies the patch.
 
+## v1.1.0 (2026-11-23), patch `v1.1.0.patch`
+
+Applies on top of v1.0.0. Adds the data-driven photon energy correction (CLAS note 2006-015) to
+Stage B, switched OFF by default: with the shipped `cuts.json` every result is the same as v1.0.0.
+`cuts.json` gains a block, so its sha256 changes (Stage B warns that slims were skimmed against a
+different `cuts.json`, as for v1.0.0).
+
+### Added: `photon_energy_correction` in `config/cuts.json`, one block per polarity
+- corr(E) = a + b/E + c/E^2 = E_measured/E_true, E = measured photon energy (GeV);
+  E_corrected = E_measured / corr(E_measured), the momentum vector scaled with its direction kept;
+  extrapolated above the fitted range (about 2.5 GeV).
+- One (a, b, c) per target and polarity. OB (runs 18424+18421, 18450+18455, 18577+18579):
+  LD2 0.9850 / -0.0247 / 0.00571, CxC 0.9867 / -0.0282 / 0.00664, Cu 0.9769 / -0.0181 / 0.00438,
+  Sn 0.9872 / -0.0264 / 0.00636. IB (runs 18331, 18369, 18380): LD2 1.0067 / -0.0317 / 0.00695,
+  CxC 0.9957 / -0.0295 / 0.00646, Cu 0.9783 / -0.0212 / 0.00507, Sn 1.0105 / -0.0333 / 0.00760.
+- `enabled: false` in both polarities.
+
+### Added: the correction in Stage B
+- `src/core/PhotonEnergyCorrection.hpp`: corr(E) and the momentum scale factor.
+- `Cuts::load` reads and checks the block (the form string; corr(E) > 0 from
+  `photon.min_energy_gev` to the beam energy); `Cuts::photon_energy_correction_for(target)`.
+- `stageB_bin`: picks the target's coefficients from the inputs' Stage A provenance (refuses if the
+  correction is on and no target is recorded), corrects every photon in `build_photons` (pass 1) and
+  `build_donor_photons` (pass 0, the mixing pool), prints the setting, and writes it to the
+  provenance key `photon_energy_correction`.
+- Not applied in Stage A or `make_grid`.
+
+### Tests
+- `tests/test_core.cpp`: three `[ecorr]` cases (off is the identity; corr(E) and E/corr(E) at hand-
+  computed points, extrapolation above 2.5 GeV; m_gg of two corrected photons).
+
+### Docs
+- `config/README.md`: the new block. The pi0-mass comment in `pairing` says the correction exists.
+
 ## v1.0.0 (2026-11-16), patch `v1.0.0.patch`
 
 Applies on top of v0.2.8. Inbending is now supported: every polarity-dependent cut has an

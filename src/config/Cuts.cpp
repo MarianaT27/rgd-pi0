@@ -381,6 +381,42 @@ Cuts Cuts::load(const std::string& json_path, const std::string& polarity) {
     c.pairing.open_b_inv_gev = r.num(P + "pairing.opening_angle.b_inv_gev");
     c.pairing.open_offset_deg = r.num(P + "pairing.opening_angle.offset_deg");
 
+    // -- photon energy correction (v1.1.0) -------------------------------------
+    // corr(E) = a + b/E + c/E^2 = E_measured/E_true, one (a, b, c) per target, per polarity
+    // (core/PhotonEnergyCorrection.hpp). The form is spelled out in the file and checked here, so a
+    // file written for another functional form is refused rather than read as this one.
+    {
+        const std::string E = P + "photon_energy_correction";
+        const std::string want_form = "a + b/E + c/E^2";
+        const std::string form = r.str(E + ".form");
+        if (form != want_form) {
+            r.fail(E + ".form", "is '" + form + "', but the only form this code evaluates is '" + want_form + "'.");
+        }
+        c.photon_energy_correction.enabled = r.boolean(E + ".enabled");
+        const auto read_target = [&](const std::string& key) {
+            PhotonEnergyCorrection t{};
+            t.enabled = c.photon_energy_correction.enabled;
+            t.a = r.num(E + ".targets." + key + ".a");
+            t.b = r.num(E + ".targets." + key + ".b");
+            t.c = r.num(E + ".targets." + key + ".c");
+            // corr(E) must stay positive over every energy a photon can have, or E/corr(E) would flip
+            // sign or divide by zero. Scanned from the photon energy cut to the beam energy in 1 MeV steps.
+            const double e_lo = c.photon.min_energy_gev, e_hi = c.beam.energy_gev;
+            for (double e = e_lo; e <= e_hi; e += 0.001) {
+                if (!(t.corr(e) > 0.0)) {
+                    r.fail(E + ".targets." + key, "gives corr(E) = " + std::to_string(t.corr(e)) + " at E = " +
+                                                    std::to_string(e) + " GeV; corr(E) must be > 0 for every E from "
+                                                    "photon.min_energy_gev to the beam energy.");
+                }
+            }
+            return t;
+        };
+        c.photon_energy_correction.ld2 = read_target("ld2");
+        c.photon_energy_correction.cxc = read_target("cxc");
+        c.photon_energy_correction.cu = read_target("cu");
+        c.photon_energy_correction.sn = read_target("sn");
+    }
+
     // -- sidis ---------------------------------------------------------------
     //
     // Under /pairing in the JSON, in Cuts::sidis in the struct: z = E_pi0 / nu
@@ -604,6 +640,15 @@ Cuts Cuts::load(const std::string& json_path, const std::string& polarity) {
                  "The GBT pre-filter requires E_PCAL > 0 unconditionally.");
 
     return c;
+}
+
+PhotonEnergyCorrection Cuts::photon_energy_correction_for(const std::string& target) const {
+    if (target == "LD2") return photon_energy_correction.ld2;
+    if (target == "CxC") return photon_energy_correction.cxc;
+    if (target == "Cu") return photon_energy_correction.cu;
+    if (target == "Sn") return photon_energy_correction.sn;
+    throw std::runtime_error("Cuts::photon_energy_correction_for: unknown target '" + target +
+                             "' (want LD2, CxC, Cu or Sn)");
 }
 
 int Cuts::polarization_period(int run) const {

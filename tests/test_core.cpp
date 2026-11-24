@@ -68,6 +68,7 @@
 #include "core/Constants.hpp"
 #include "core/Kinematics.hpp"
 #include "core/Pairing.hpp"
+#include "core/PhotonEnergyCorrection.hpp"
 #include "core/Types.hpp"
 
 using Catch::Matchers::WithinAbs;
@@ -1145,4 +1146,55 @@ TEST_CASE("compute_sidis x_F is NaN below the pi0 + nucleon threshold", "[kin][s
     d.w = 1.0;  // below M_p + m_pi0
     const pi0::SidisKin s = pi0::kin::compute_sidis(0.0, 0.0, 0.5, 0.52, d, 0.5, 0.0, 9.0, 9.0, 10.53);
     CHECK(std::isnan(s.xf));
+}
+
+// ---------------------------------------------------------------------------
+// v1.1.0: photon energy correction, corr(E) = a + b/E + c/E^2 = E_measured/E_true.
+// Reference values worked out by hand with the OB LD2 coefficients of cuts.json
+// (a = 0.9850, b = -0.0247, c = 0.00571):
+//   corr(1.0) = 0.9850 - 0.0247 + 0.00571           = 0.96601
+//   corr(0.5) = 0.9850 - 0.0494 + 0.02284           = 0.95844
+//   corr(2.0) = 0.9850 - 0.01235 + 0.0014275        = 0.9740775
+// ---------------------------------------------------------------------------
+TEST_CASE("PhotonEnergyCorrection: off is the identity", "[ecorr]") {
+    pi0::PhotonEnergyCorrection c{};
+    c.a = 0.9850;
+    c.b = -0.0247;
+    c.c = 0.00571;
+    c.enabled = false;
+    CHECK(c.scale(1.0) == 1.0);
+    CHECK(c.scale(0.3) == 1.0);
+}
+
+TEST_CASE("PhotonEnergyCorrection: E_corrected = E_measured / corr(E_measured)", "[ecorr]") {
+    pi0::PhotonEnergyCorrection c{};
+    c.enabled = true;
+    c.a = 0.9850;
+    c.b = -0.0247;
+    c.c = 0.00571;
+    CHECK_THAT(c.corr(1.0), WithinRel(0.96601, 1e-12));
+    CHECK_THAT(c.corr(0.5), WithinRel(0.95844, 1e-12));
+    CHECK_THAT(c.corr(2.0), WithinRel(0.9740775, 1e-12));
+    // The factor multiplies |p|, so the corrected energy of a 1 GeV photon is 1/0.96601 GeV.
+    CHECK_THAT(1.0 * c.scale(1.0), WithinRel(1.0 / 0.96601, 1e-12));
+    CHECK_THAT(0.5 * c.scale(0.5), WithinRel(0.5 / 0.95844, 1e-12));
+    // Extrapolated above the fitted range, not clamped: corr(5) = 0.9850 - 0.00494 + 0.0002284.
+    CHECK_THAT(c.corr(5.0), WithinRel(0.9802884, 1e-12));
+    // No energy, no correction (no division by zero).
+    CHECK(c.scale(0.0) == 1.0);
+}
+
+TEST_CASE("PhotonEnergyCorrection: two corrected photons raise m_gg by 1/sqrt(corr1 corr2)", "[ecorr]") {
+    // m_gg^2 = 2 E1 E2 (1 - cos theta): scaling both energies (direction kept) scales m_gg^2 by
+    // 1/(corr(E1) corr(E2)). Two 0.5 GeV photons at 90 degrees: m^2 = 0.5, corrected m^2 = 0.5/0.95844^2.
+    pi0::PhotonEnergyCorrection c{};
+    c.enabled = true;
+    c.a = 0.9850;
+    c.b = -0.0247;
+    c.c = 0.00571;
+    const double k = c.scale(0.5);
+    const double ax = 0.5 * k, by = 0.5 * k;  // photon 1 along x, photon 2 along y
+    const double e = ax + by, px = ax, py = by;
+    const double m2 = e * e - px * px - py * py;
+    CHECK_THAT(m2, WithinRel(0.5 / (0.95844 * 0.95844), 1e-12));
 }

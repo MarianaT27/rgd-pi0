@@ -85,6 +85,23 @@ inbending ones are the RG-D common aspects analysis note (v3.1): DC edges Table 
 v_z windows Table 6, sampling fraction Table 23 (Average), the rest Table 7.
 A path written `electron.x` below means `/polarities/<polarity>/electron/x`.
 
+## Photon energy correction (v1.1.0)
+
+`/polarities/<polarity>/photon_energy_correction` holds the data-driven photon energy correction
+from the pi0 mass (the method of CLAS note 2006-015):
+
+- `form` must be `"a + b/E + c/E^2"`; `Cuts::load` refuses any other string.
+- corr(E) = a + b/E + c/E^2 = E_measured/E_true, E = the photon's measured (uncorrected) energy in
+  GeV. The correction is E_corrected = E_measured / corr(E_measured): the momentum vector is scaled,
+  its direction is kept. Above the fitted range (about 2.5 GeV) the function is extrapolated.
+- `targets.{ld2,cxc,cu,sn}.{a,b,c}`: one set per target and per polarity. OB from runs 18424+18421,
+  18450+18455, 18577+18579; IB from runs 18331, 18369, 18380.
+- `enabled` (default `false`): the switch. Applied only in `stageB_bin`, to the photons of both
+  passes (same-event and mixed); Stage A's photon cuts and `make_grid` use the uncorrected energy.
+  Stage B prints whether it is on and stamps `photon_energy_correction` into its provenance.
+- `Cuts::load` refuses coefficients for which corr(E) <= 0 anywhere from `photon.min_energy_gev` to
+  the beam energy.
+
 ## Format
 
 Plain JSON — parses with any standard parser, no JSONC, no comment syntax, no

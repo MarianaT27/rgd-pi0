@@ -70,7 +70,7 @@
       "pairing": {
         "_comment": "Note sec:pairing / fig:pairing. Candidates are built by GREEDY EXCLUSIVE pairing: among all unused pairs (i,j) with |m_ij - pi0_mass| < mass_window, take the pair minimising |m_ij - pi0_mass|, emit it, mark both photons used, repeat until no admissible pair remains. Each photon is consumed by at most one pi0, so an N-photon event yields at most floor(N/2) candidates. The loop is greedy and best-first, NOT a global optimum -- an assignment maximising the candidate count, or the joint likelihood, could differ.",
         "pi0_mass_gev": 0.1349768,
-        "_pi0_mass_comment": "Nominal pi0 mass, the reference for the mass window and the greedy ordering. NOT the centre of the yield integration window -- that is the FITTED mu (see extraction). This matters: the note (sec:invariant-mass) records that no photon energy correction, calorimeter scale factor, pi0-mass constraint or vertex constraint is applied anywhere in the chain, and the fitted peak sits 4.8-5.9 MeV BELOW nominal (mu = 129.06/129.50/129.25/129.40 MeV for LD2/CxC/Cu/Sn), a 4.4% energy-scale deficit consistent across targets to better than 1 MeV. Because the integration window is centred on the fitted mu, the shift is largely absorbed and does not by itself bias the yield.",
+        "_pi0_mass_comment": "Nominal pi0 mass, the reference for the mass window and the greedy ordering. NOT the centre of the yield integration window -- that is the FITTED mu (see extraction). This matters: the note (sec:invariant-mass) records that no photon energy correction, calorimeter scale factor, pi0-mass constraint or vertex constraint is applied anywhere in the chain (v1.1.0: unless photon_energy_correction is enabled), and the fitted peak sits 4.8-5.9 MeV BELOW nominal (mu = 129.06/129.50/129.25/129.40 MeV for LD2/CxC/Cu/Sn), a 4.4% energy-scale deficit consistent across targets to better than 1 MeV. Because the integration window is centred on the fitted mu, the shift is largely absorbed and does not by itself bias the yield.",
         "mass_window_gev": 0.2,
         "_mass_window_comment": "DELIBERATELY WIDE -- THIS IS NOT A PI0 MASS SELECTION. The cut is |m_gg - 0.1349768| < 0.2. Since m_gg >= 0 always, this reduces to m_gg < 0.335 GeV WITH NO LOWER BOUND AT ALL: essentially every gamma-gamma pair below 335 MeV enters the 'pi0 candidate' collection. This is BY DESIGN, not by accident -- the signal is extracted offline by fitting and subtracting the m_gg spectrum (see extraction), which requires the sidebands to be present. Narrowing this window would destroy the background estimate. THREE consequences that must be stated plainly: (1) ANY documentation claiming a +-30 MeV pi0 selection IS WRONG -- the old C++ struct default was 0.03 with a comment reading 'plus/minus 30 MeV around 135 MeV', but every shipped configuration overrode it to 0.2, so the docstring described a cut that never ran; (2) any accumulator filled from this collection without offline subtraction (e.g. p_T-broadening) is computed over a largely COMBINATORIAL sample; (3) the greedy 'closest to pi0 mass' ordering is doing more work than the window is, since the window barely excludes anything.",
         "min_mgg_gev": 0.001,
@@ -142,6 +142,17 @@
             ]
           }
         }
+      },
+      "photon_energy_correction": {
+        "_comment": "v1.1.0. Data-driven photon energy correction from the pi0 mass, the method of CLAS note 2006-015. corr(E) = a + b/E + c/E^2 = E_measured/E_true, with E the photon's MEASURED (uncorrected) energy in GeV; the correction is E_corrected = E_measured / corr(E_measured), applied by scaling the photon's momentum vector (direction unchanged). Measured as corr(E) = (M'/m_pi0)^2 in bins of the binned photon's measured energy, with the reference photon (0.5 to 0.9 GeV) corrected by the step-1 curve and the binned photon left as reconstructed. One (a, b, c) per target (outbending, runs 18424+18421 (LD2), 18450+18455 (CxC), 18577+18579 (Cu, Sn)); Cu and Sn are separate foils (separated by the v_z cut) and were fitted separately. Above the fitted range (about 2.5 GeV) the function is evaluated as it stands (extrapolated), as in the note (Sec. 4.2); below 0.2 GeV there are no photons (photon.min_energy_gev). Applied in stageB_bin only, to both the same-event and the mixed-event photons; Stage A's photon cuts and make_grid use the uncorrected energy. OFF by default (enabled false), so results reproduce v1.0.0 exactly unless it is switched on.",
+        "form": "a + b/E + c/E^2",
+        "enabled": false,
+        "targets": {
+          "ld2": { "a": 0.985, "b": -0.0247, "c": 0.00571 },
+          "cxc": { "a": 0.9867, "b": -0.0282, "c": 0.00664 },
+          "cu": { "a": 0.9769, "b": -0.0181, "c": 0.00438 },
+          "sn": { "a": 0.9872, "b": -0.0264, "c": 0.00636 }
+        }
       }
     },
     "inbending": {
@@ -204,7 +215,7 @@
       "pairing": {
         "_comment": "Note sec:pairing / fig:pairing. Candidates are built by GREEDY EXCLUSIVE pairing: among all unused pairs (i,j) with |m_ij - pi0_mass| < mass_window, take the pair minimising |m_ij - pi0_mass|, emit it, mark both photons used, repeat until no admissible pair remains. Each photon is consumed by at most one pi0, so an N-photon event yields at most floor(N/2) candidates. The loop is greedy and best-first, NOT a global optimum -- an assignment maximising the candidate count, or the joint likelihood, could differ.",
         "pi0_mass_gev": 0.1349768,
-        "_pi0_mass_comment": "Nominal pi0 mass, the reference for the mass window and the greedy ordering. NOT the centre of the yield integration window -- that is the FITTED mu (see extraction). This matters: the note (sec:invariant-mass) records that no photon energy correction, calorimeter scale factor, pi0-mass constraint or vertex constraint is applied anywhere in the chain, and the fitted peak sits 4.8-5.9 MeV BELOW nominal (mu = 129.06/129.50/129.25/129.40 MeV for LD2/CxC/Cu/Sn), a 4.4% energy-scale deficit consistent across targets to better than 1 MeV. Because the integration window is centred on the fitted mu, the shift is largely absorbed and does not by itself bias the yield.",
+        "_pi0_mass_comment": "Nominal pi0 mass, the reference for the mass window and the greedy ordering. NOT the centre of the yield integration window -- that is the FITTED mu (see extraction). This matters: the note (sec:invariant-mass) records that no photon energy correction, calorimeter scale factor, pi0-mass constraint or vertex constraint is applied anywhere in the chain (v1.1.0: unless photon_energy_correction is enabled), and the fitted peak sits 4.8-5.9 MeV BELOW nominal (mu = 129.06/129.50/129.25/129.40 MeV for LD2/CxC/Cu/Sn), a 4.4% energy-scale deficit consistent across targets to better than 1 MeV. Because the integration window is centred on the fitted mu, the shift is largely absorbed and does not by itself bias the yield.",
         "mass_window_gev": 0.2,
         "_mass_window_comment": "DELIBERATELY WIDE -- THIS IS NOT A PI0 MASS SELECTION. The cut is |m_gg - 0.1349768| < 0.2. Since m_gg >= 0 always, this reduces to m_gg < 0.335 GeV WITH NO LOWER BOUND AT ALL: essentially every gamma-gamma pair below 335 MeV enters the 'pi0 candidate' collection. This is BY DESIGN, not by accident -- the signal is extracted offline by fitting and subtracting the m_gg spectrum (see extraction), which requires the sidebands to be present. Narrowing this window would destroy the background estimate. THREE consequences that must be stated plainly: (1) ANY documentation claiming a +-30 MeV pi0 selection IS WRONG -- the old C++ struct default was 0.03 with a comment reading 'plus/minus 30 MeV around 135 MeV', but every shipped configuration overrode it to 0.2, so the docstring described a cut that never ran; (2) any accumulator filled from this collection without offline subtraction (e.g. p_T-broadening) is computed over a largely COMBINATORIAL sample; (3) the greedy 'closest to pi0 mass' ordering is doing more work than the window is, since the window barely excludes anything.",
         "min_mgg_gev": 0.001,
@@ -275,6 +286,17 @@
               }
             ]
           }
+        }
+      },
+      "photon_energy_correction": {
+        "_comment": "v1.1.0. Data-driven photon energy correction from the pi0 mass, the method of CLAS note 2006-015. corr(E) = a + b/E + c/E^2 = E_measured/E_true, with E the photon's MEASURED (uncorrected) energy in GeV; the correction is E_corrected = E_measured / corr(E_measured), applied by scaling the photon's momentum vector (direction unchanged). Measured as corr(E) = (M'/m_pi0)^2 in bins of the binned photon's measured energy, with the reference photon (0.5 to 0.9 GeV) corrected by the step-1 curve and the binned photon left as reconstructed. One (a, b, c) per target (inbending, runs 18331 (LD2), 18369 (CxC), 18380 (Cu, Sn)); Cu and Sn are separate foils (separated by the v_z cut) and were fitted separately. Above the fitted range (about 2.5 GeV) the function is evaluated as it stands (extrapolated), as in the note (Sec. 4.2); below 0.2 GeV there are no photons (photon.min_energy_gev). Applied in stageB_bin only, to both the same-event and the mixed-event photons; Stage A's photon cuts and make_grid use the uncorrected energy. OFF by default (enabled false), so results reproduce v1.0.0 exactly unless it is switched on.",
+        "form": "a + b/E + c/E^2",
+        "enabled": false,
+        "targets": {
+          "ld2": { "a": 1.0067, "b": -0.0317, "c": 0.00695 },
+          "cxc": { "a": 0.9957, "b": -0.0295, "c": 0.00646 },
+          "cu": { "a": 0.9783, "b": -0.0212, "c": 0.00507 },
+          "sn": { "a": 1.0105, "b": -0.0333, "c": 0.0076 }
         }
       }
     }

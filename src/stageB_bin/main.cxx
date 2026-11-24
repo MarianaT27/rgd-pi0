@@ -216,6 +216,7 @@
 #include "core/Constants.hpp"
 #include "core/Kinematics.hpp"
 #include "core/Pairing.hpp"
+#include "core/PhotonEnergyCorrection.hpp"
 #include "core/Summation.hpp"
 #include "core/Types.hpp"
 #include "stageB_bin/DonorPool.hpp"
@@ -529,13 +530,17 @@ void print_usage(const char* argv0) {
                                                                 const TTreeReaderArray<double>& gpy,
                                                                 const TTreeReaderArray<double>& gpz,
                                                                 const TTreeReaderArray<double>& gang,
-                                                                const pi0::Cuts& cuts) {
+                                                                const pi0::Cuts& cuts,
+                                                                const pi0::PhotonEnergyCorrection& ecorr) {
     std::vector<pi0::DonorPhoton> out;
     const std::size_t n = std::min({gpx.GetSize(), gpy.GetSize(), gpz.GetSize(), gang.GetSize()});
     out.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
         if (!(gang[i] > cuts.pairing.e_gamma_min_angle_deg)) continue;
-        const double px = gpx[i], py = gpy[i], pz = gpz[i];
+        // v1.1.0: the photon energy correction, the same call as build_photons(), so the pool is
+        // drawn from the same (corrected or not) photon population as the spectra.
+        const double k = ecorr.scale(std::sqrt(gpx[i] * gpx[i] + gpy[i] * gpy[i] + gpz[i] * gpz[i]));
+        const double px = k * gpx[i], py = k * gpy[i], pz = k * gpz[i];
         const double p = std::sqrt(px * px + py * py + pz * pz);
         pi0::DonorPhoton d{};
         d.px = static_cast<float>(px);
@@ -572,8 +577,8 @@ struct PoolPassStats {
 ///                spent and contribute 0; stamping it per input is what makes
 ///                "which files actually fed this pool" auditable rather than
 ///                inferable from the flag.
-void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, pi0::DonorPool& pool, PoolPassStats& stats,
-                    long long& budget, long long& n_events_used) {
+void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, const pi0::PhotonEnergyCorrection& ecorr,
+                    pi0::DonorPool& pool, PoolPassStats& stats, long long& budget, long long& n_events_used) {
     std::unique_ptr<TFile> in(TFile::Open(path.c_str(), "READ"));
     if (in == nullptr || in->IsZombie()) throw std::runtime_error("cannot open the input file: " + path);
 
@@ -600,7 +605,7 @@ void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, pi0::DonorPo
         // Same filter as pass 1, same cut, one function. If this ever diverges
         // from build_photons(), the pool is drawn from a different photon
         // population than the spectra it has to model.
-        const std::vector<pi0::DonorPhoton> passing = build_donor_photons(r_gpx, r_gpy, r_gpz, r_gang, cuts);
+        const std::vector<pi0::DonorPhoton> passing = build_donor_photons(r_gpx, r_gpy, r_gpz, r_gang, cuts, ecorr);
 
         const int b = pool.pool_bin(*r_q2, *r_xb, passing.size());
         if (b < 0) {
@@ -663,13 +668,18 @@ void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, pi0::DonorPo
 /// their sizes rather than trusting that, because a truncated file should drop
 /// photons rather than read past an array.
 [[nodiscard]] std::vector<pi0::Photon> build_photons(const RVecD& gpx, const RVecD& gpy, const RVecD& gpz,
-                                                     const RVecD& g_e_gamma_deg, const pi0::Cuts& cuts) {
+                                                     const RVecD& g_e_gamma_deg, const pi0::Cuts& cuts,
+                                                     const pi0::PhotonEnergyCorrection& ecorr) {
     std::vector<pi0::Photon> out;
     const std::size_t n = std::min({gpx.size(), gpy.size(), gpz.size(), g_e_gamma_deg.size()});
     out.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
         if (!(g_e_gamma_deg[i] > cuts.pairing.e_gamma_min_angle_deg)) continue;
-        out.push_back(pi0::Photon{gpx[i], gpy[i], gpz[i], g_e_gamma_deg[i]});
+        // v1.1.0: photon energy correction (core/PhotonEnergyCorrection.hpp). E = |p| is the
+        // MEASURED energy; the momentum vector is scaled by 1/corr(E), so its direction and
+        // g_e_gamma_deg are unchanged. A no-op (factor 1) when the correction is off.
+        const double k = ecorr.scale(std::sqrt(gpx[i] * gpx[i] + gpy[i] * gpy[i] + gpz[i] * gpz[i]));
+        out.push_back(pi0::Photon{k * gpx[i], k * gpy[i], k * gpz[i], g_e_gamma_deg[i]});
     }
     return out;
 }
@@ -1013,6 +1023,29 @@ int main(int argc, char* argv[]) {
                       << "         NORMALISATION FROM THIS OUTPUT MAY BE QUOTED. Stamped into the output.\n\n";
         }
 
+        // ---- photon energy correction (v1.1.0) -------------------------------
+        // One (a, b, c) per target, from this polarity's cuts.json block. The target is the
+        // chain's, from Stage A's provenance; validate_chain has already refused a chain whose
+        // inputs disagree about it. Off by default; when on, an input without a target is refused,
+        // because there is no way to pick its coefficients.
+        pi0::PhotonEnergyCorrection ecorr{};
+        std::string ecorr_target = pi0::stageB::prov_lookup(stagea_prov, "target").value_or("");
+        if (cuts.photon_energy_correction.enabled) {
+            if (ecorr_target.empty()) {
+                throw std::runtime_error("photon_energy_correction is enabled in " + args.config +
+                                         ", but the inputs record no Stage A target, so its (a, b, c) cannot be "
+                                         "chosen. Switch it off or use slims that carry provenance.");
+            }
+            ecorr = cuts.photon_energy_correction_for(ecorr_target);
+            std::cout << "PHOTON ENERGY CORRECTION: ON (" << polarity << ", " << ecorr_target << "): corr(E) = "
+                      << ecorr.a << " + " << ecorr.b << "/E + " << ecorr.c
+                      << "/E^2, E_corrected = E / corr(E)\n"
+                      << "  corr(0.5) = " << ecorr.corr(0.5) << ", corr(1) = " << ecorr.corr(1.0)
+                      << ", corr(2) = " << ecorr.corr(2.0) << "\n\n";
+        } else {
+            std::cout << "PHOTON ENERGY CORRECTION: off (cuts.json photon_energy_correction.enabled = false)\n\n";
+        }
+
         // ---- PASS 0: the frozen donor pool ---------------------------------
         // SEQUENTIAL, via TTreeReader rather than RDataFrame. DonorPool's build
         // phase is not thread-safe and not merely as an omission: reservoir
@@ -1031,7 +1064,7 @@ int main(int argc, char* argv[]) {
         // reference. Negative = unlimited, matching make_grid's read_slim.
         long long budget = args.max_events.has_value() ? static_cast<long long>(*args.max_events) : -1;
         for (ChainInput& ci : chain) {
-            read_pool_pass(ci.path, cuts, pool, p0, budget, ci.n_events_used);
+            read_pool_pass(ci.path, cuts, ecorr, pool, p0, budget, ci.n_events_used);
             std::cout << "  read " << std::setw(9) << ci.n_events_used << " events from " << ci.path << '\n';
             if (budget == 0) {
                 std::cout << "  (--max-events reached; the remaining inputs are not read. They are stamped\n"
@@ -1189,7 +1222,7 @@ int main(int argc, char* argv[]) {
                 const pi0::DisKin dis{q2, nu, xb, w, y};
 
                 out.n_gamma_total += static_cast<long long>(gpx.size());
-                const std::vector<pi0::Photon> passing = build_photons(gpx, gpy, gpz, gang, cuts);
+                const std::vector<pi0::Photon> passing = build_photons(gpx, gpy, gpz, gang, cuts, ecorr);
                 out.n_gamma_pass += static_cast<long long>(passing.size());
 
                 // ---- same-event pairs ---------------------------------------
@@ -1832,6 +1865,19 @@ int main(int argc, char* argv[]) {
                               "photon selections are not the ones in this run's config. Both hashes are in this "
                               "file (see provenance_stageA/config.sha256)."));
 
+        {
+            // v1.1.0: whether the photon energies were corrected, and with what. Every output says so.
+            std::ostringstream os;
+            os << std::setprecision(10);
+            if (cuts.photon_energy_correction.enabled) {
+                os << "ON: target " << ecorr_target << ", polarity " << polarity << ", corr(E) = " << ecorr.a << " + "
+                   << ecorr.b << "/E + " << ecorr.c << "/E^2 = E_measured/E_true, E_corrected = E_measured / "
+                   << "corr(E_measured), applied to every photon of both passes (CLAS note 2006-015)";
+            } else {
+                os << "off (photon energies as reconstructed)";
+            }
+            prov.add("photon_energy_correction", os.str());
+        }
         prov.add("grid_a.path", args.grid_a);
         prov.add("grid_b.path", args.grid_b);
         // The single most important pair of lines for traceability. The superseded
