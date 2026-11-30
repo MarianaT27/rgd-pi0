@@ -25,7 +25,7 @@
 #   nohup bash analysis/scripts/run_wagon_compare.sh >& analysis/cmp_wagon/run_wagon_compare.log &
 # =====================================================================================
 set -euo pipefail
-cd /volatile/clas12/mtenorio/pi0/rgd-pi0
+cd /work/clas12/mtenorio/rgd-pi0
 
 S=/work/clas12/mtenorio/pi0/stageA_v021
 GA=analysis/cmp_wagon/grid_A_q2_xb_q2cut2.json

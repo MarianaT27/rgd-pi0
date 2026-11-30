@@ -27,7 +27,7 @@
 #   nohup bash analysis/scripts/run_dst_compare.sh >& analysis/logs/run_dst_compare.log &
 # =====================================================================================
 set -euo pipefail
-cd /volatile/clas12/mtenorio/pi0/rgd-pi0
+cd /work/clas12/mtenorio/rgd-pi0
 
 GA=config/binning/grid_A_q2_xb.json
 GB=config/binning/grid_B_z_pt2.json

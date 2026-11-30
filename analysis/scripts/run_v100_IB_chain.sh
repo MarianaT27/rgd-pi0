@@ -27,7 +27,7 @@
 # every step is timestamped. Re-running overwrites everything in $OUT.
 # =====================================================================================
 set -euo pipefail
-cd /volatile/clas12/mtenorio/pi0/rgd-pi0
+cd /work/clas12/mtenorio/rgd-pi0
 
 IB=/volatile/clas12/mtenorio/pi0/rgd-pi0/farm_v100_IB   # Stage A output, inbending (input to B and C)
 OUT=analysis/v100_IB                                     # everything this script writes

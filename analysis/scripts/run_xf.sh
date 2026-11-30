@@ -4,7 +4,7 @@
 # Run (from the repo root):
 #   nohup bash analysis/scripts/run_xf.sh >& analysis/logs/run_xf.log &
 set -euo pipefail
-cd /volatile/clas12/mtenorio/pi0/rgd-pi0
+cd /work/clas12/mtenorio/rgd-pi0
 
 FULL=/volatile/clas12/mtenorio/pi0/rgd-pi0/farm_full
 GA=config/binning/grid_A_q2_xb.json

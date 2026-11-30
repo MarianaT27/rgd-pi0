@@ -16,7 +16,7 @@
 #   nohup bash analysis/scripts/run_ndis_chain.sh >& analysis/logs/run_ndis_chain.log &
 # =====================================================================================
 set -euo pipefail
-cd /volatile/clas12/mtenorio/pi0/rgd-pi0
+cd /work/clas12/mtenorio/rgd-pi0
 
 FULL=/volatile/clas12/mtenorio/pi0/rgd-pi0/farm_ndis    # stage A output (input to C)
 OUT=analysis/ndis                                       # everything this script writes

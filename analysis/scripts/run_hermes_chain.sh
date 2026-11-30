@@ -20,7 +20,7 @@
 # Stops at the first failing step (set -e). Re-running overwrites analysis/hermes/.
 # =====================================================================================
 set -euo pipefail
-cd /volatile/clas12/mtenorio/pi0/rgd-pi0
+cd /work/clas12/mtenorio/rgd-pi0
 
 FULL=/work/clas12/mtenorio/pi0/stageA_v021    # Stage A output v0.2.1 (input to C)
 OUT=analysis/hermes

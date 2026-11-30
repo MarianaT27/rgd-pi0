@@ -19,7 +19,7 @@
 #   nohup bash analysis/scripts/run_binning_v2_chain.sh >& analysis/logs/run_binning_v2_chain.log &
 # =====================================================================================
 set -euo pipefail
-cd /volatile/clas12/mtenorio/pi0/rgd-pi0
+cd /work/clas12/mtenorio/rgd-pi0
 
 FULL=/volatile/clas12/mtenorio/pi0/rgd-pi0/farm_ndis    # stage A output (input to C)
 GA=config/binning/grid_A_q2_xb.json

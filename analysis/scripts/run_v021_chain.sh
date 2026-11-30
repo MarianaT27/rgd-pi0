@@ -27,7 +27,7 @@
 # results_full, figs_qa_full and figs_results_full.
 # =====================================================================================
 set -euo pipefail
-cd /volatile/clas12/mtenorio/pi0/rgd-pi0
+cd /work/clas12/mtenorio/rgd-pi0
 
 FULL=/work/clas12/mtenorio/pi0/stageA_v021    # stage A output v0.2.1 (input to B and C)
 OUT=analysis/v021                                       # everything this script writes, except the grid
