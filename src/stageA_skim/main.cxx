@@ -16,7 +16,9 @@
 // WHY THERE IS A SECOND, OPT-IN OUTPUT (--qa-ntuple)
 // ---------------------------------------------------------------------------
 // The slim schema holds only what SURVIVED selection. It carries no vz, no
-// chi2pid, no sampling fraction, no PCAL lv/lw, no DC edge and no GBT score, so
+// chi2pid, no sampling fraction, no PCAL lv/lw, no DC edge and no GBT score (per
+// photon it carries the momentum, the angle to the electron and, since v1.2.0, the
+// PCAL sector and the ECIN / ECOUT energies, for the photon energy correction), so
 // the figures that show the selection working -- sampling fraction vs p with its
 // band, vz against the target window, the GBT score against its threshold --
 // cannot be drawn from it: every value those plots need is one the slim dropped,
@@ -621,6 +623,10 @@ struct SlimRow {
     double b_q2{}, b_xb{}, b_nu{}, b_w{}, b_y{};
     double b_ex{}, b_ey{}, b_ez{}, b_ee{};
     std::vector<double> b_gpx, b_gpy, b_gpz, b_g_e_gamma_deg;
+    // v1.2.0: per photon, for the photon energy correction by calorimeter category and pair sector
+    // topology (CLAS notes 2006-015 and 2013-004). Same length and order as b_gpx.
+    std::vector<int> b_g_sector;                  ///< PCAL sector, 1-6
+    std::vector<double> b_g_ecin_e, b_g_ecout_e;  ///< ECIN / ECOUT energy, GeV; 0 = no cluster in that layer
 };
 
 /// One trigger-electron candidate's QA row (pre-cut; rejected ones included).
@@ -835,6 +841,8 @@ void process_event(const RVecI& p_pid, const RVecF& p_px, const RVecF& p_py, con
 
     // ---- photons ------------------------------------------------
     std::vector<double> gpx, gpy, gpz, g_e_gamma_deg;
+    std::vector<int> g_sector;                // v1.2.0
+    std::vector<double> g_ecin_e, g_ecout_e;  // v1.2.0
 
     const std::size_t n_rows = std::min({p_pid.size(), p_px.size(), p_py.size(), p_pz.size(), p_beta.size()});
     for (std::size_t r = 0; r < n_rows; ++r) {
@@ -900,6 +908,12 @@ void process_event(const RVecI& p_pid, const RVecF& p_px, const RVecF& p_py, con
         gpz.push_back(gz);
         // Precomputed here so the pairing stage never needs the electron again.
         g_e_gamma_deg.push_back(pi0::kin::angle_between_deg(gx, gy, gz, ex, ey, ez));
+        // v1.2.0: calorimeter information for the photon energy correction. g_calo is non-null here:
+        // a photon with no ECAL row has E_PCAL = 0 and the pre-filter rejected it above. An ECIN or
+        // ECOUT layer with no cluster keeps CaloLayerData's default energy, 0.
+        g_sector.push_back(g_calo ? g_calo->pcal.sector : 0);
+        g_ecin_e.push_back(g_calo ? g_calo->ecin.e : 0.0);
+        g_ecout_e.push_back(g_calo ? g_calo->ecout.e : 0.0);
     }
 
     // NO photon requirement: every DIS event is written so that Stage B's N_DIS
@@ -927,6 +941,9 @@ void process_event(const RVecI& p_pid, const RVecF& p_px, const RVecF& p_py, con
     row.b_gpy = std::move(gpy);
     row.b_gpz = std::move(gpz);
     row.b_g_e_gamma_deg = std::move(g_e_gamma_deg);
+    row.b_g_sector = std::move(g_sector);
+    row.b_g_ecin_e = std::move(g_ecin_e);
+    row.b_g_ecout_e = std::move(g_ecout_e);
     buf.slim.push_back(std::move(row));
     ++buf.cnt.n_written;
 }
@@ -1049,6 +1066,8 @@ int main(int argc, char* argv[]) {
         double b_q2 = 0, b_xb = 0, b_nu = 0, b_w = 0, b_y = 0;
         double b_ex = 0, b_ey = 0, b_ez = 0, b_ee = 0;
         std::vector<double> b_gpx, b_gpy, b_gpz, b_g_e_gamma_deg;
+        std::vector<int> b_g_sector;                  // v1.2.0
+        std::vector<double> b_g_ecin_e, b_g_ecout_e;  // v1.2.0
 
         // A TTree, not an RNTuple: uproot reads TTree reliably today, and the
         // downstream stages are Python.
@@ -1069,6 +1088,9 @@ int main(int argc, char* argv[]) {
         tree->Branch("gpy", &b_gpy);
         tree->Branch("gpz", &b_gpz);
         tree->Branch("g_e_gamma_deg", &b_g_e_gamma_deg);
+        tree->Branch("g_sector", &b_g_sector);    // v1.2.0: PCAL sector, 1-6
+        tree->Branch("g_ecin_e", &b_g_ecin_e);    // v1.2.0: GeV, 0 = no ECIN cluster
+        tree->Branch("g_ecout_e", &b_g_ecout_e);  // v1.2.0: GeV, 0 = no ECOUT cluster
 
         // ---- QA ntuple (--qa-ntuple), diagnostic only ------------------------
         // =====================================================================
@@ -1299,6 +1321,9 @@ int main(int argc, char* argv[]) {
             b_gpy = r.b_gpy;
             b_gpz = r.b_gpz;
             b_g_e_gamma_deg = r.b_g_e_gamma_deg;
+            b_g_sector = r.b_g_sector;
+            b_g_ecin_e = r.b_g_ecin_e;
+            b_g_ecout_e = r.b_g_ecout_e;
             tree->Fill();
         };
         auto fill_qa_e = [&](const QaElectronRow& r) {

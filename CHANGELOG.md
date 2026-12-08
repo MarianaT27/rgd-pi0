@@ -3,6 +3,20 @@
 One entry per patch, newest first. The version is the one in `meson.build` and
 `python/pi0/__init__.py`, and the git tag of the commit that applies the patch.
 
+## v1.2.0 (2026-12-07), patch `v1.2.0.patch`
+
+Applies on top of v1.1.0. Stage A writes three more per-photon branches, needed to apply the photon
+energy correction by calorimeter category and by pair sector topology (CLAS notes 2006-015 and
+2013-004). The photon selection is unchanged: the same events and photons are written as in v1.1.0.
+Stage B, `make_grid` and the Python scripts read branches by name and do not use the new ones yet.
+Slims made with v1.1.0 or earlier do not have them; re-skim to get them.
+
+### Added: per-photon branches in the Stage A slim (`src/stageA_skim/main.cxx`)
+- `g_sector` (vector<int>): PCAL sector of the photon, 1-6 (`REC::Calorimeter` sector of its PCAL row).
+- `g_ecin_e`, `g_ecout_e` (vector<double>): ECIN and ECOUT energy of the photon, GeV; 0 when it has no
+  cluster in that layer. A photon is PCAL only when both are 0.
+- Same length and order as `gpx`, `gpy`, `gpz`, `g_e_gamma_deg`.
+
 ## v1.1.0 (2026-11-23), patch `v1.1.0.patch`
 
 Applies on top of v1.0.0. Adds the data-driven photon energy correction (CLAS note 2006-015) to
