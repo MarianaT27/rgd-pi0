@@ -518,6 +518,37 @@ void print_usage(const char* argv0) {
 // slim -- but this program then reads every input TWICE more, so it is a fraction
 // of the runtime and it buys the property the whole design rests on.
 
+/// v1.3.0: the three per-photon calorimeter columns the photon energy correction needs (Stage A
+/// v1.2.0+: g_sector, g_ecin_e, g_ecout_e). Read ONLY when the correction is enabled, so slims
+/// made before v1.2.0 still run with it off. A view: the arrays belong to the caller's reader.
+struct CaloColumns {
+    bool on{false};
+    const TTreeReaderArray<int>* g_sector{nullptr};
+    const TTreeReaderArray<double>* g_ecin_e{nullptr};
+    const TTreeReaderArray<double>* g_ecout_e{nullptr};
+
+    /// Same length as gpx, or the photons and their sectors would not line up.
+    void check(std::size_t n_photons) const {
+        if (!on) return;
+        if (g_sector->GetSize() != n_photons || g_ecin_e->GetSize() != n_photons ||
+            g_ecout_e->GetSize() != n_photons) {
+            throw std::runtime_error("g_sector / g_ecin_e / g_ecout_e do not have the same length as gpx in an "
+                                     "event; the photon energy correction cannot be applied.");
+        }
+    }
+    /// PCAL sector, 1-6. Anything else is refused: the pair topology would be meaningless.
+    [[nodiscard]] int sector(std::size_t i) const {
+        const int s = (*g_sector)[i];
+        if (s < 1 || s > 6) {
+            throw std::runtime_error("photon with g_sector = " + std::to_string(s) +
+                                     " (want 1-6); the photon energy correction cannot be applied.");
+        }
+        return s;
+    }
+    /// No ECIN and no ECOUT energy.
+    [[nodiscard]] bool pcal_only(std::size_t i) const { return (*g_ecin_e)[i] == 0.0 && (*g_ecout_e)[i] == 0.0; }
+};
+
 /// One input's photons, e-gamma cut APPLIED, as DonorPhotons.
 ///
 /// *** PASS 0's HALF OF THE e-gamma INVARIANT, IN ONE PLACE. *** This is the only
@@ -530,17 +561,18 @@ void print_usage(const char* argv0) {
                                                                 const TTreeReaderArray<double>& gpy,
                                                                 const TTreeReaderArray<double>& gpz,
                                                                 const TTreeReaderArray<double>& gang,
-                                                                const pi0::Cuts& cuts,
-                                                                const pi0::PhotonEnergyCorrection& ecorr) {
+                                                                const CaloColumns& calo,
+                                                                const pi0::Cuts& cuts) {
     std::vector<pi0::DonorPhoton> out;
     const std::size_t n = std::min({gpx.GetSize(), gpy.GetSize(), gpz.GetSize(), gang.GetSize()});
+    calo.check(n);
     out.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
         if (!(gang[i] > cuts.pairing.e_gamma_min_angle_deg)) continue;
-        // v1.1.0: the photon energy correction, the same call as build_photons(), so the pool is
-        // drawn from the same (corrected or not) photon population as the spectra.
-        const double k = ecorr.scale(std::sqrt(gpx[i] * gpx[i] + gpy[i] * gpy[i] + gpz[i] * gpz[i]));
-        const double px = k * gpx[i], py = k * gpy[i], pz = k * gpz[i];
+        // v1.3.0: NO energy correction here. The donor stays as reconstructed, like the same-event
+        // photons, and the correction is applied to the mixed pair after admissible_pair(), with
+        // the donor's sector and category carried below.
+        const double px = gpx[i], py = gpy[i], pz = gpz[i];
         const double p = std::sqrt(px * px + py * py + pz * pz);
         pi0::DonorPhoton d{};
         d.px = static_cast<float>(px);
@@ -550,6 +582,10 @@ void print_usage(const char* argv0) {
         // define them.
         d.e = static_cast<float>(p);
         d.inv_p = static_cast<float>(p > 0.0 ? 1.0 / p : 0.0);
+        if (calo.on) {
+            d.sector = calo.sector(i);
+            d.pcal_only = calo.pcal_only(i);
+        }
         out.push_back(d);
     }
     return out;
@@ -577,7 +613,7 @@ struct PoolPassStats {
 ///                spent and contribute 0; stamping it per input is what makes
 ///                "which files actually fed this pool" auditable rather than
 ///                inferable from the flag.
-void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, const pi0::PhotonEnergyCorrection& ecorr,
+void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, bool read_calo,
                     pi0::DonorPool& pool, PoolPassStats& stats, long long& budget, long long& n_events_used) {
     std::unique_ptr<TFile> in(TFile::Open(path.c_str(), "READ"));
     if (in == nullptr || in->IsZombie()) throw std::runtime_error("cannot open the input file: " + path);
@@ -592,6 +628,16 @@ void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, const pi0::P
     TTreeReaderArray<double> r_gpy(reader, "gpy");
     TTreeReaderArray<double> r_gpz(reader, "gpz");
     TTreeReaderArray<double> r_gang(reader, "g_e_gamma_deg");
+    // v1.3.0: only when the photon energy correction is on (see CaloColumns).
+    std::optional<TTreeReaderArray<int>> r_gsec;
+    std::optional<TTreeReaderArray<double>> r_gein, r_geout;
+    CaloColumns calo{};
+    if (read_calo) {
+        r_gsec.emplace(reader, "g_sector");
+        r_gein.emplace(reader, "g_ecin_e");
+        r_geout.emplace(reader, "g_ecout_e");
+        calo = CaloColumns{true, &*r_gsec, &*r_gein, &*r_geout};
+    }
 
     bool stopped_on_budget = false;
     while (reader.Next()) {
@@ -605,7 +651,7 @@ void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, const pi0::P
         // Same filter as pass 1, same cut, one function. If this ever diverges
         // from build_photons(), the pool is drawn from a different photon
         // population than the spectra it has to model.
-        const std::vector<pi0::DonorPhoton> passing = build_donor_photons(r_gpx, r_gpy, r_gpz, r_gang, cuts, ecorr);
+        const std::vector<pi0::DonorPhoton> passing = build_donor_photons(r_gpx, r_gpy, r_gpz, r_gang, calo, cuts);
 
         const int b = pool.pool_bin(*r_q2, *r_xb, passing.size());
         if (b < 0) {
@@ -668,18 +714,23 @@ void read_pool_pass(const std::string& path, const pi0::Cuts& cuts, const pi0::P
 /// their sizes rather than trusting that, because a truncated file should drop
 /// photons rather than read past an array.
 [[nodiscard]] std::vector<pi0::Photon> build_photons(const RVecD& gpx, const RVecD& gpy, const RVecD& gpz,
-                                                     const RVecD& g_e_gamma_deg, const pi0::Cuts& cuts,
-                                                     const pi0::PhotonEnergyCorrection& ecorr) {
+                                                     const RVecD& g_e_gamma_deg, const CaloColumns& calo,
+                                                     const pi0::Cuts& cuts) {
     std::vector<pi0::Photon> out;
     const std::size_t n = std::min({gpx.size(), gpy.size(), gpz.size(), g_e_gamma_deg.size()});
+    calo.check(n);
     out.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
         if (!(g_e_gamma_deg[i] > cuts.pairing.e_gamma_min_angle_deg)) continue;
-        // v1.1.0: photon energy correction (core/PhotonEnergyCorrection.hpp). E = |p| is the
-        // MEASURED energy; the momentum vector is scaled by 1/corr(E), so its direction and
-        // g_e_gamma_deg are unchanged. A no-op (factor 1) when the correction is off.
-        const double k = ecorr.scale(std::sqrt(gpx[i] * gpx[i] + gpy[i] * gpy[i] + gpz[i] * gpz[i]));
-        out.push_back(pi0::Photon{k * gpx[i], k * gpy[i], k * gpz[i], g_e_gamma_deg[i]});
+        // v1.3.0: the photon stays AS RECONSTRUCTED here, so the pairing is the uncorrected one. The
+        // energy correction is applied per pair after pairing (core/PhotonEnergyCorrection.hpp,
+        // corrected_pair), which needs the photon's sector and category, carried here.
+        pi0::Photon g{gpx[i], gpy[i], gpz[i], g_e_gamma_deg[i]};
+        if (calo.on) {
+            g.sector = calo.sector(i);
+            g.pcal_only = calo.pcal_only(i);
+        }
+        out.push_back(g);
     }
     return out;
 }
@@ -1023,28 +1074,37 @@ int main(int argc, char* argv[]) {
                       << "         NORMALISATION FROM THIS OUTPUT MAY BE QUOTED. Stamped into the output.\n\n";
         }
 
-        // ---- photon energy correction (v1.1.0) -------------------------------
-        // One (a, b, c) per target, from this polarity's cuts.json block. The target is the
-        // chain's, from Stage A's provenance; validate_chain has already refused a chain whose
-        // inputs disagree about it. Off by default; when on, an input without a target is refused,
-        // because there is no way to pick its coefficients.
-        pi0::PhotonEnergyCorrection ecorr{};
+        // ---- photon energy correction (v1.3.0) -------------------------------
+        // Four (a, b, c) per target (PCAL only / PCAL+ECAL photon x same / different sector pair), from
+        // this polarity's cuts.json block. The target is the chain's, from Stage A's provenance;
+        // validate_chain has already refused a chain whose inputs disagree about it. Off by default;
+        // when on, an input without a target is refused, because there is no way to pick its curves,
+        // and the slims must carry g_sector, g_ecin_e, g_ecout_e (Stage A v1.2.0+).
+        pi0::CategorizedPhotonEnergyCorrection ecorr{};
         std::string ecorr_target = pi0::stageB::prov_lookup(stagea_prov, "target").value_or("");
         if (cuts.photon_energy_correction.enabled) {
             if (ecorr_target.empty()) {
                 throw std::runtime_error("photon_energy_correction is enabled in " + args.config +
-                                         ", but the inputs record no Stage A target, so its (a, b, c) cannot be "
+                                         ", but the inputs record no Stage A target, so its curves cannot be "
                                          "chosen. Switch it off or use slims that carry provenance.");
             }
             ecorr = cuts.photon_energy_correction_for(ecorr_target);
-            std::cout << "PHOTON ENERGY CORRECTION: ON (" << polarity << ", " << ecorr_target << "): corr(E) = "
-                      << ecorr.a << " + " << ecorr.b << "/E + " << ecorr.c
-                      << "/E^2, E_corrected = E / corr(E)\n"
-                      << "  corr(0.5) = " << ecorr.corr(0.5) << ", corr(1) = " << ecorr.corr(1.0)
-                      << ", corr(2) = " << ecorr.corr(2.0) << "\n\n";
+            std::cout << "PHOTON ENERGY CORRECTION: ON (" << polarity << ", " << ecorr_target
+                      << "), applied after pairing, corr(E) = a + b/E + c/E^2, E_corrected = E / corr(E)\n";
+            const auto show = [](const char* name, const pi0::PhotonEnergyCorrection& k) {
+                std::cout << "  " << name << ": a = " << k.a << ", b = " << k.b << ", c = " << k.c
+                          << "; corr(0.5) = " << k.corr(0.5) << ", corr(1) = " << k.corr(1.0)
+                          << ", corr(2) = " << k.corr(2.0) << "\n";
+            };
+            show("PCAL only, same sector     ", ecorr.pcal_only_same);
+            show("PCAL only, different sector", ecorr.pcal_only_different);
+            show("PCAL+ECAL, same sector     ", ecorr.pcal_ecal_same);
+            show("PCAL+ECAL, different sector", ecorr.pcal_ecal_different);
+            std::cout << "\n";
         } else {
             std::cout << "PHOTON ENERGY CORRECTION: off (cuts.json photon_energy_correction.enabled = false)\n\n";
         }
+        const bool read_calo = cuts.photon_energy_correction.enabled;
 
         // ---- PASS 0: the frozen donor pool ---------------------------------
         // SEQUENTIAL, via TTreeReader rather than RDataFrame. DonorPool's build
@@ -1064,7 +1124,7 @@ int main(int argc, char* argv[]) {
         // reference. Negative = unlimited, matching make_grid's read_slim.
         long long budget = args.max_events.has_value() ? static_cast<long long>(*args.max_events) : -1;
         for (ChainInput& ci : chain) {
-            read_pool_pass(ci.path, cuts, ecorr, pool, p0, budget, ci.n_events_used);
+            read_pool_pass(ci.path, cuts, read_calo, pool, p0, budget, ci.n_events_used);
             std::cout << "  read " << std::setw(9) << ci.n_events_used << " events from " << ci.path << '\n';
             if (budget == 0) {
                 std::cout << "  (--max-events reached; the remaining inputs are not read. They are stamped\n"
@@ -1165,6 +1225,16 @@ int main(int argc, char* argv[]) {
             TTreeReaderArray<double> r_gpy(reader, "gpy");
             TTreeReaderArray<double> r_gpz(reader, "gpz");
             TTreeReaderArray<double> r_gang(reader, "g_e_gamma_deg");
+            // v1.3.0: only when the photon energy correction is on (see CaloColumns).
+            std::optional<TTreeReaderArray<int>> r_gsec;
+            std::optional<TTreeReaderArray<double>> r_gein, r_geout;
+            CaloColumns calo{};
+            if (read_calo) {
+                r_gsec.emplace(reader, "g_sector");
+                r_gein.emplace(reader, "g_ecin_e");
+                r_geout.emplace(reader, "g_ecout_e");
+                calo = CaloColumns{true, &*r_gsec, &*r_gein, &*r_geout};
+            }
 
             // Half-open [begin, end) over the WHOLE chain -- verified against ROOT's
             // SetEntriesRange -- so the partitions tile [0, total_entries) exactly.
@@ -1222,14 +1292,22 @@ int main(int argc, char* argv[]) {
                 const pi0::DisKin dis{q2, nu, xb, w, y};
 
                 out.n_gamma_total += static_cast<long long>(gpx.size());
-                const std::vector<pi0::Photon> passing = build_photons(gpx, gpy, gpz, gang, cuts, ecorr);
+                const std::vector<pi0::Photon> passing = build_photons(gpx, gpy, gpz, gang, calo, cuts);
                 out.n_gamma_pass += static_cast<long long>(passing.size());
 
                 // ---- same-event pairs ---------------------------------------
                 const std::vector<pi0::GGPair> pairs = find_gg_pairs(passing, cuts.pairing);
                 out.n_same_pairs += static_cast<long long>(pairs.size());
 
-                for (const pi0::GGPair& p : pairs) {
+                for (const pi0::GGPair& p_raw : pairs) {
+                    // v1.3.0: pair first, then correct. The pair was chosen from the photons as
+                    // reconstructed; both its photons are now corrected (curve of each photon's
+                    // category, topology of the pair) and the pair recombined. Everything below
+                    // (z, x_F, m_gg bin, 4D/3D bins, sums, phi_h) uses the corrected pair. When the
+                    // correction is off the pair is p_raw itself, so the output is bit-identical to v1.2.0.
+                    const pi0::GGPair p = ecorr.enabled
+                                              ? pi0::corrected_pair(passing[p_raw.i], passing[p_raw.j], ecorr, p_raw.i, p_raw.j)
+                                              : p_raw;
                     const pi0::SidisKin s =
                         pi0::kin::compute_sidis(p.px, p.py, p.pz, p.e, dis, ex, ey, ez, ee, cuts.beam.energy_gev);
 
@@ -1342,12 +1420,19 @@ int main(int argc, char* argv[]) {
                         // e_gamma_deg is set to the donor's own value being
                         // unavailable here; nothing below reads it, and
                         // admissible_pair does not look at it.
-                        const pi0::Photon dp{static_cast<double>(d.px), static_cast<double>(d.py),
-                                             static_cast<double>(d.pz), 0.0};
+                        pi0::Photon dp{static_cast<double>(d.px), static_cast<double>(d.py),
+                                       static_cast<double>(d.pz), 0.0};
+                        dp.sector = d.sector;
+                        dp.pcal_only = d.pcal_only;
 
-                        const std::optional<pi0::GGPair> mp = pi0::admissible_pair(g, dp, cuts.pairing);
-                        if (!mp.has_value()) continue;
+                        const std::optional<pi0::GGPair> mp_raw = pi0::admissible_pair(g, dp, cuts.pairing);
+                        if (!mp_raw.has_value()) continue;
                         ++out.n_mixed_admissible;
+                        // v1.3.0: admissibility on the photons as reconstructed (the same rule as the
+                        // same-event pairing), then both photons corrected and the pair recombined,
+                        // exactly as for a same-event pair. Off: mp_raw itself.
+                        const std::optional<pi0::GGPair> mp =
+                            ecorr.enabled ? std::optional<pi0::GGPair>(pi0::corrected_pair(g, dp, ecorr)) : mp_raw;
 
                         // Same kinematics, computed against THIS event's virtual
                         // photon -- the mixed pair is a fake pi0 in this event.
@@ -1866,13 +1951,21 @@ int main(int argc, char* argv[]) {
                               "file (see provenance_stageA/config.sha256)."));
 
         {
-            // v1.1.0: whether the photon energies were corrected, and with what. Every output says so.
+            // v1.1.0 (v1.3.0: four curves): whether the photon energies were corrected, and with what.
             std::ostringstream os;
             os << std::setprecision(10);
             if (cuts.photon_energy_correction.enabled) {
-                os << "ON: target " << ecorr_target << ", polarity " << polarity << ", corr(E) = " << ecorr.a << " + "
-                   << ecorr.b << "/E + " << ecorr.c << "/E^2 = E_measured/E_true, E_corrected = E_measured / "
-                   << "corr(E_measured), applied to every photon of both passes (CLAS note 2006-015)";
+                const auto abc = [&os](const char* name, const pi0::PhotonEnergyCorrection& k) {
+                    os << "; " << name << " (" << k.a << ", " << k.b << ", " << k.c << ")";
+                };
+                os << "ON (v1.3.0): target " << ecorr_target << ", polarity " << polarity
+                   << ", corr(E) = a + b/E + c/E^2 = E_measured/E_true, E_corrected = E_measured / corr(E_measured), "
+                   << "per photon category and pair sector topology, applied after pairing to same-event and "
+                   << "mixed-event pairs (CLAS notes 2006-015, 2013-004). (a, b, c)";
+                abc("PCAL only same", ecorr.pcal_only_same);
+                abc("PCAL only different", ecorr.pcal_only_different);
+                abc("PCAL+ECAL same", ecorr.pcal_ecal_same);
+                abc("PCAL+ECAL different", ecorr.pcal_ecal_different);
             } else {
                 os << "off (photon energies as reconstructed)";
             }

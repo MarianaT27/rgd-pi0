@@ -140,6 +140,12 @@ struct DonorPhoton {
     /// Since photons are massless this is also 1/e. Both names are kept because
     /// the loop reads it as a momentum reciprocal, not as an energy one.
     float inv_p{};
+
+    /// v1.3.0, read only by the photon energy correction, which is applied to a mixed pair AFTER
+    /// admissible_pair() and needs the donor's own PCAL sector (1-6; 0 = not filled) and category
+    /// (no ECIN and no ECOUT energy). px, py, pz above stay UNCORRECTED.
+    int sector{0};
+    bool pcal_only{false};
 };
 
 /// A frozen pool of donor photons, keyed on (i_Q2, i_xB, i_mult).

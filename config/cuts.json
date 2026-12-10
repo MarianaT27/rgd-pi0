@@ -144,14 +144,50 @@
         }
       },
       "photon_energy_correction": {
-        "_comment": "v1.1.0. Data-driven photon energy correction from the pi0 mass, the method of CLAS note 2006-015. corr(E) = a + b/E + c/E^2 = E_measured/E_true, with E the photon's MEASURED (uncorrected) energy in GeV; the correction is E_corrected = E_measured / corr(E_measured), applied by scaling the photon's momentum vector (direction unchanged). Measured as corr(E) = (M'/m_pi0)^2 in bins of the binned photon's measured energy, with the reference photon (0.5 to 0.9 GeV) corrected by the step-1 curve and the binned photon left as reconstructed. One (a, b, c) per target (outbending, runs 18424+18421 (LD2), 18450+18455 (CxC), 18577+18579 (Cu, Sn)); Cu and Sn are separate foils (separated by the v_z cut) and were fitted separately. Above the fitted range (about 2.5 GeV) the function is evaluated as it stands (extrapolated), as in the note (Sec. 4.2); below 0.2 GeV there are no photons (photon.min_energy_gev). Applied in stageB_bin only, to both the same-event and the mixed-event photons; Stage A's photon cuts and make_grid use the uncorrected energy. OFF by default (enabled false), so results reproduce v1.0.0 exactly unless it is switched on.",
+        "_comment": "v1.3.0 (replaces the v1.1.0 single curve per target). Data-driven photon energy correction from the pi0 mass, CLAS notes 2006-015 and 2013-004. corr(E) = a + b/E + c/E^2 = E_measured/E_true, E = the photon's MEASURED (uncorrected) energy in GeV; E_corrected = E_measured / corr(E_measured), the momentum vector scaled with its direction kept. Four curves per target: the photon's calorimeter category (pcal_only: no ECIN and no ECOUT energy, Stage A's g_ecin_e == 0 and g_ecout_e == 0; pcal_ecal otherwise) x the pair's sector topology (same: both photons in the same PCAL sector, Stage A's g_sector; different otherwise). In a pair with one PCAL-only and one PCAL+ECAL photon each photon uses its own category's curve. Values: Table 2 of 'Photon energy corrections for RG-D' (M. Tenorio Pita, 2026-12-08), outbending runs LD2 18421, 18424, 18530, 18770, 19040; CxC 18450, 18455, 18470, 18512, 18825; CuSn 18577, 18579, 18630, 18890, 19085; Cu and Sn are separate foils (separated by the v_z cut) and were fitted separately. Fitted from 0.2 to 2.5 GeV, extrapolated above. Applied in stageB_bin only, AFTER pairing (photons are paired as reconstructed, then both photons of each pair are corrected and the pair recombined), to same-event and mixed-event pairs; Stage A, the pairing itself and make_grid use the uncorrected energy. Needs slims from Stage A v1.2.0 or later (g_sector, g_ecin_e, g_ecout_e). OFF by default (enabled false).",
         "form": "a + b/E + c/E^2",
         "enabled": false,
         "targets": {
-          "ld2": { "a": 0.985, "b": -0.0247, "c": 0.00571 },
-          "cxc": { "a": 0.9867, "b": -0.0282, "c": 0.00664 },
-          "cu": { "a": 0.9769, "b": -0.0181, "c": 0.00438 },
-          "sn": { "a": 0.9872, "b": -0.0264, "c": 0.00636 }
+          "ld2": {
+            "pcal_only": {
+              "same": { "a": 1.0218, "b": -0.0329, "c": -0.00973 },
+              "different": { "a": 0.9287, "b": 0.0250, "c": -0.00166 }
+            },
+            "pcal_ecal": {
+              "same": { "a": 1.0027, "b": 0.0012, "c": -0.01159 },
+              "different": { "a": 0.9809, "b": 0.0197, "c": -0.00029 }
+            }
+          },
+          "cxc": {
+            "pcal_only": {
+              "same": { "a": 1.0206, "b": -0.0288, "c": -0.01080 },
+              "different": { "a": 0.9207, "b": 0.0297, "c": -0.00228 }
+            },
+            "pcal_ecal": {
+              "same": { "a": 0.9990, "b": 0.0016, "c": -0.01147 },
+              "different": { "a": 0.9779, "b": 0.0182, "c": -0.00036 }
+            }
+          },
+          "cu": {
+            "pcal_only": {
+              "same": { "a": 1.0060, "b": -0.0148, "c": -0.01430 },
+              "different": { "a": 0.9194, "b": 0.0275, "c": -0.00141 }
+            },
+            "pcal_ecal": {
+              "same": { "a": 0.9949, "b": 0.0053, "c": -0.01143 },
+              "different": { "a": 0.9802, "b": 0.0290, "c": -0.00053 }
+            }
+          },
+          "sn": {
+            "pcal_only": {
+              "same": { "a": 1.0313, "b": -0.0298, "c": -0.01119 },
+              "different": { "a": 0.9096, "b": 0.0318, "c": -0.00167 }
+            },
+            "pcal_ecal": {
+              "same": { "a": 0.9887, "b": 0.0070, "c": -0.01243 },
+              "different": { "a": 0.9559, "b": 0.0302, "c": -0.00062 }
+            }
+          }
         }
       }
     },
@@ -289,14 +325,50 @@
         }
       },
       "photon_energy_correction": {
-        "_comment": "v1.1.0. Data-driven photon energy correction from the pi0 mass, the method of CLAS note 2006-015. corr(E) = a + b/E + c/E^2 = E_measured/E_true, with E the photon's MEASURED (uncorrected) energy in GeV; the correction is E_corrected = E_measured / corr(E_measured), applied by scaling the photon's momentum vector (direction unchanged). Measured as corr(E) = (M'/m_pi0)^2 in bins of the binned photon's measured energy, with the reference photon (0.5 to 0.9 GeV) corrected by the step-1 curve and the binned photon left as reconstructed. One (a, b, c) per target (inbending, runs 18331 (LD2), 18369 (CxC), 18380 (Cu, Sn)); Cu and Sn are separate foils (separated by the v_z cut) and were fitted separately. Above the fitted range (about 2.5 GeV) the function is evaluated as it stands (extrapolated), as in the note (Sec. 4.2); below 0.2 GeV there are no photons (photon.min_energy_gev). Applied in stageB_bin only, to both the same-event and the mixed-event photons; Stage A's photon cuts and make_grid use the uncorrected energy. OFF by default (enabled false), so results reproduce v1.0.0 exactly unless it is switched on.",
+        "_comment": "v1.3.0 (replaces the v1.1.0 single curve per target). Data-driven photon energy correction from the pi0 mass, CLAS notes 2006-015 and 2013-004. corr(E) = a + b/E + c/E^2 = E_measured/E_true, E = the photon's MEASURED (uncorrected) energy in GeV; E_corrected = E_measured / corr(E_measured), the momentum vector scaled with its direction kept. Four curves per target: the photon's calorimeter category (pcal_only: no ECIN and no ECOUT energy, Stage A's g_ecin_e == 0 and g_ecout_e == 0; pcal_ecal otherwise) x the pair's sector topology (same: both photons in the same PCAL sector, Stage A's g_sector; different otherwise). In a pair with one PCAL-only and one PCAL+ECAL photon each photon uses its own category's curve. Values: Table 2 of 'Photon energy corrections for RG-D' (M. Tenorio Pita, 2026-12-08), inbending runs LD2 18310, 18326, 18331, 18334; CxC 18341, 18345, 18369, 18400; CuSn 18352, 18362, 18380, 18386; Cu and Sn are separate foils (separated by the v_z cut) and were fitted separately. Fitted from 0.2 to 2.5 GeV, extrapolated above. Applied in stageB_bin only, AFTER pairing (photons are paired as reconstructed, then both photons of each pair are corrected and the pair recombined), to same-event and mixed-event pairs; Stage A, the pairing itself and make_grid use the uncorrected energy. Needs slims from Stage A v1.2.0 or later (g_sector, g_ecin_e, g_ecout_e). OFF by default (enabled false).",
         "form": "a + b/E + c/E^2",
         "enabled": false,
         "targets": {
-          "ld2": { "a": 1.0067, "b": -0.0317, "c": 0.00695 },
-          "cxc": { "a": 0.9957, "b": -0.0295, "c": 0.00646 },
-          "cu": { "a": 0.9783, "b": -0.0212, "c": 0.00507 },
-          "sn": { "a": 1.0105, "b": -0.0333, "c": 0.0076 }
+          "ld2": {
+            "pcal_only": {
+              "same": { "a": 1.0305, "b": -0.0211, "c": -0.01394 },
+              "different": { "a": 0.9348, "b": 0.0382, "c": -0.00496 }
+            },
+            "pcal_ecal": {
+              "same": { "a": 1.0162, "b": -0.0073, "c": -0.01165 },
+              "different": { "a": 1.0331, "b": -0.0093, "c": 0.00522 }
+            }
+          },
+          "cxc": {
+            "pcal_only": {
+              "same": { "a": 1.0229, "b": -0.0267, "c": -0.01222 },
+              "different": { "a": 0.9135, "b": 0.0386, "c": -0.00375 }
+            },
+            "pcal_ecal": {
+              "same": { "a": 1.0130, "b": 0.0001, "c": -0.01288 },
+              "different": { "a": 1.0098, "b": 0.0051, "c": 0.00231 }
+            }
+          },
+          "cu": {
+            "pcal_only": {
+              "same": { "a": 1.0755, "b": -0.0453, "c": -0.01149 },
+              "different": { "a": 0.9090, "b": 0.0319, "c": -0.00131 }
+            },
+            "pcal_ecal": {
+              "same": { "a": 1.0025, "b": 0.0339, "c": -0.02084 },
+              "different": { "a": 0.9446, "b": 0.0559, "c": -0.00745 }
+            }
+          },
+          "sn": {
+            "pcal_only": {
+              "same": { "a": 1.0167, "b": -0.0142, "c": -0.01543 },
+              "different": { "a": 0.9030, "b": 0.0492, "c": -0.00554 }
+            },
+            "pcal_ecal": {
+              "same": { "a": 1.0047, "b": -0.0068, "c": -0.00980 },
+              "different": { "a": 0.9590, "b": 0.0529, "c": -0.00902 }
+            }
+          }
         }
       }
     }

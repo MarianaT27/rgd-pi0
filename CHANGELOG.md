@@ -3,6 +3,55 @@
 One entry per patch, newest first. The version is the one in `meson.build` and
 `python/pi0/__init__.py`, and the git tag of the commit that applies the patch.
 
+## v1.3.0 (2026-12-10), patch `v1.3.0.patch`
+
+Applies on top of v1.2.0. The photon energy correction in Stage B is now the categorized one: one
+curve per target, polarity, calorimeter category of the photon (PCAL only / PCAL+ECAL) and sector
+topology of the pair (same / different sector), CLAS notes 2006-015 and 2013-004, applied AFTER
+pairing. It replaces the v1.1.0 single curve per target. Still OFF by default: with the shipped
+`cuts.json` every result is the same as v1.2.0 (the uncorrected path is unchanged). `cuts.json`
+changes, so its sha256 changes (Stage B warns that slims were skimmed against a different
+`cuts.json`).
+
+### Changed: `photon_energy_correction` in `config/cuts.json`, both polarities
+- `targets.<t>.<pcal_only|pcal_ecal>.<same|different>.{a,b,c}`: Table 2 of "Photon energy corrections
+  for RG-D" (M. Tenorio Pita, 2026-12-08). Fit runs: OB LD2 18421, 18424, 18530, 18770, 19040;
+  CxC 18450, 18455, 18470, 18512, 18825; CuSn 18577, 18579, 18630, 18890, 19085. IB LD2 18310, 18326,
+  18331, 18334; CxC 18341, 18345, 18369, 18400; CuSn 18352, 18362, 18380, 18386.
+- The v1.1.0 per-target (a, b, c) are removed. `enabled: false` in both polarities.
+
+### Changed: the correction in Stage B (pair first, then correct)
+- `src/core/PhotonEnergyCorrection.hpp`: `CategorizedPhotonEnergyCorrection` (the four curves of one
+  target), `corrected_photon`, and `corrected_pair` (corrects both photons of a pair, each with the
+  curve of its own category and the pair's topology, and recombines the pair).
+- `src/core/Types.hpp`: `Photon` carries `sector` and `pcal_only`.
+- `src/stageB_bin/DonorPool.hpp`: `DonorPhoton` carries `sector` and `pcal_only`; its momentum stays
+  uncorrected.
+- `Cuts::load` reads the new block (form string; corr(E) > 0 from `photon.min_energy_gev` to the beam
+  energy, for every curve); `Cuts::photon_energy_correction_for(target)` returns the four curves.
+- `stageB_bin`: `build_photons` and `build_donor_photons` no longer correct. The same-event pairs are
+  chosen by `find_gg_pairs` on the photons as reconstructed, then corrected with `corrected_pair`;
+  the mixed-event pairs pass `admissible_pair` as reconstructed, then are corrected the same way.
+  z, x_F, p_T^2, phi_h, the m_gg bin and every 4D/3D bin use the corrected pair. `g_sector`,
+  `g_ecin_e`, `g_ecout_e` are read only when the correction is on (older slims still run with it
+  off); with it on, a photon with `g_sector` outside 1-6, or columns of a different length from
+  `gpx`, stops the run. The printout and the provenance key `photon_energy_correction` list the four
+  curves.
+
+### Added
+- `analysis/scripts/run_v130_test_chain.sh`: stages C and D on the v1.2.0 Stage A farm test (2 runs
+  per target, `farm_v120_test`), with the correction on (a copy of `cuts.json` in
+  `analysis/v130_test/config/`), the shipped Grid A and Grid B.
+
+### Tests
+- `tests/test_core.cpp`: four `[ecorr]` cases (curve selection; corrected pair, same sector, mixed
+  categories; different sectors; disabled is the plain recombination). The v1.1.0 single-curve cases
+  are kept (the single curve is still the building block).
+- `tests/test_selection.cpp`: the shipped block is Table 2 (spot checks, both polarities) and off.
+
+### Docs
+- `config/README.md`: the new block.
+
 ## v1.2.0 (2026-12-07), patch `v1.2.0.patch`
 
 Applies on top of v1.1.0. Stage A writes three more per-photon branches, needed to apply the photon

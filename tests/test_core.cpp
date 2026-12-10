@@ -1150,8 +1150,8 @@ TEST_CASE("compute_sidis x_F is NaN below the pi0 + nucleon threshold", "[kin][s
 
 // ---------------------------------------------------------------------------
 // v1.1.0: photon energy correction, corr(E) = a + b/E + c/E^2 = E_measured/E_true.
-// Reference values worked out by hand with the OB LD2 coefficients of cuts.json
-// (a = 0.9850, b = -0.0247, c = 0.00571):
+// Reference values worked out by hand with the v1.1.0 OB LD2 coefficients (no longer in
+// cuts.json since v1.3.0; still a valid single curve) (a = 0.9850, b = -0.0247, c = 0.00571):
 //   corr(1.0) = 0.9850 - 0.0247 + 0.00571           = 0.96601
 //   corr(0.5) = 0.9850 - 0.0494 + 0.02284           = 0.95844
 //   corr(2.0) = 0.9850 - 0.01235 + 0.0014275        = 0.9740775
@@ -1197,4 +1197,83 @@ TEST_CASE("PhotonEnergyCorrection: two corrected photons raise m_gg by 1/sqrt(co
     const double e = ax + by, px = ax, py = by;
     const double m2 = e * e - px * px - py * py;
     CHECK_THAT(m2, WithinRel(0.5 / (0.95844 * 0.95844), 1e-12));
+}
+
+// ---------------------------------------------------------------------------
+// v1.3.0: the categorized correction (photon category x pair sector topology), applied to a pair
+// after pairing. Curves: OB LD2 of Table 2 ("Photon energy corrections for RG-D", 2026-12-08):
+//   PCAL only, same       (1.0218, -0.0329, -0.00973): corr(0.5) = 1.0218 - 0.0658 - 0.03892 = 0.91708
+//   PCAL+ECAL, same       (1.0027,  0.0012, -0.01159): corr(1.0) = 1.0027 + 0.0012 - 0.01159 = 0.99231
+//   PCAL only, different  (0.9287,  0.0250, -0.00166): corr(0.5) = 0.9287 + 0.0500 - 0.00664 = 0.97206
+//   PCAL+ECAL, different  (0.9809,  0.0197, -0.00029): corr(1.0) = 0.9809 + 0.0197 - 0.00029 = 1.00031
+// Pair: photon a 0.5 GeV along x (PCAL only), photon b 1.0 GeV along y (PCAL+ECAL), 90 degrees apart,
+// so m^2 = 2 E_a E_b (1 - cos 90) = 2 E_a E_b.
+// ---------------------------------------------------------------------------
+namespace {
+pi0::CategorizedPhotonEnergyCorrection ob_ld2_v130(bool enabled) {
+    const auto k = [enabled](double a, double b, double c) {
+        pi0::PhotonEnergyCorrection t{};
+        t.enabled = enabled;
+        t.a = a;
+        t.b = b;
+        t.c = c;
+        return t;
+    };
+    pi0::CategorizedPhotonEnergyCorrection c{};
+    c.enabled = enabled;
+    c.pcal_only_same = k(1.0218, -0.0329, -0.00973);
+    c.pcal_only_different = k(0.9287, 0.0250, -0.00166);
+    c.pcal_ecal_same = k(1.0027, 0.0012, -0.01159);
+    c.pcal_ecal_different = k(0.9809, 0.0197, -0.00029);
+    return c;
+}
+pi0::Photon cat_photon(double px, double py, double pz, int sector, bool pcal_only) {
+    pi0::Photon g{px, py, pz, 30.0};
+    g.sector = sector;
+    g.pcal_only = pcal_only;
+    return g;
+}
+}  // namespace
+
+TEST_CASE("CategorizedPhotonEnergyCorrection: curve picked by photon category and pair topology", "[ecorr]") {
+    const pi0::CategorizedPhotonEnergyCorrection c = ob_ld2_v130(true);
+    CHECK(c.curve(true, true).a == 1.0218);
+    CHECK(c.curve(true, false).a == 0.9287);
+    CHECK(c.curve(false, true).a == 1.0027);
+    CHECK(c.curve(false, false).a == 0.9809);
+}
+
+TEST_CASE("corrected_pair: same sector, each photon with its own category", "[ecorr]") {
+    const pi0::Photon a = cat_photon(0.5, 0.0, 0.0, 3, true);
+    const pi0::Photon b = cat_photon(0.0, 1.0, 0.0, 3, false);
+    const pi0::GGPair p = pi0::corrected_pair(a, b, ob_ld2_v130(true), 4, 7);
+    const double ea = 0.5 / 0.91708, eb = 1.0 / 0.99231;
+    CHECK(p.i == 4);
+    CHECK(p.j == 7);
+    CHECK_THAT(p.px, WithinRel(ea, 1e-12));
+    CHECK_THAT(p.py, WithinRel(eb, 1e-12));
+    CHECK_THAT(p.pz, WithinAbs(0.0, 1e-15));
+    CHECK_THAT(p.e, WithinRel(ea + eb, 1e-12));
+    CHECK_THAT(p.mgg, WithinRel(std::sqrt(2.0 * ea * eb), 1e-12));
+}
+
+TEST_CASE("corrected_pair: different sectors use the different-sector curves", "[ecorr]") {
+    const pi0::Photon a = cat_photon(0.5, 0.0, 0.0, 1, true);
+    const pi0::Photon b = cat_photon(0.0, 1.0, 0.0, 2, false);
+    const pi0::GGPair p = pi0::corrected_pair(a, b, ob_ld2_v130(true));
+    const double ea = 0.5 / 0.97206, eb = 1.0 / 1.00031;
+    CHECK_THAT(p.mgg, WithinRel(std::sqrt(2.0 * ea * eb), 1e-12));
+    // The photons are untouched (the function returns a new pair).
+    CHECK(a.px == 0.5);
+    CHECK(b.py == 1.0);
+}
+
+TEST_CASE("corrected_pair: disabled is the plain recombination", "[ecorr]") {
+    const pi0::Photon a = cat_photon(0.5, 0.0, 0.0, 1, true);
+    const pi0::Photon b = cat_photon(0.0, 1.0, 0.0, 1, false);
+    const pi0::GGPair p = pi0::corrected_pair(a, b, ob_ld2_v130(false));
+    CHECK(p.px == 0.5);
+    CHECK(p.py == 1.0);
+    CHECK_THAT(p.e, WithinRel(1.5, 1e-15));
+    CHECK_THAT(p.mgg, WithinRel(1.0, 1e-12));  // sqrt(2 * 0.5 * 1.0)
 }

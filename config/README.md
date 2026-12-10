@@ -85,22 +85,30 @@ inbending ones are the RG-D common aspects analysis note (v3.1): DC edges Table 
 v_z windows Table 6, sampling fraction Table 23 (Average), the rest Table 7.
 A path written `electron.x` below means `/polarities/<polarity>/electron/x`.
 
-## Photon energy correction (v1.1.0)
+## Photon energy correction (v1.3.0)
 
 `/polarities/<polarity>/photon_energy_correction` holds the data-driven photon energy correction
-from the pi0 mass (the method of CLAS note 2006-015):
+from the pi0 mass (CLAS notes 2006-015 and 2013-004), by calorimeter category and pair topology:
 
 - `form` must be `"a + b/E + c/E^2"`; `Cuts::load` refuses any other string.
 - corr(E) = a + b/E + c/E^2 = E_measured/E_true, E = the photon's measured (uncorrected) energy in
   GeV. The correction is E_corrected = E_measured / corr(E_measured): the momentum vector is scaled,
-  its direction is kept. Above the fitted range (about 2.5 GeV) the function is extrapolated.
-- `targets.{ld2,cxc,cu,sn}.{a,b,c}`: one set per target and per polarity. OB from runs 18424+18421,
-  18450+18455, 18577+18579; IB from runs 18331, 18369, 18380.
-- `enabled` (default `false`): the switch. Applied only in `stageB_bin`, to the photons of both
-  passes (same-event and mixed); Stage A's photon cuts and `make_grid` use the uncorrected energy.
-  Stage B prints whether it is on and stamps `photon_energy_correction` into its provenance.
+  its direction is kept. Fitted from 0.2 to 2.5 GeV, extrapolated above.
+- `targets.{ld2,cxc,cu,sn}.{pcal_only,pcal_ecal}.{same,different}.{a,b,c}`: four curves per target
+  and polarity, Table 2 of "Photon energy corrections for RG-D" (M. Tenorio Pita, 2026-12-08).
+  `pcal_only`: the photon has no ECIN and no ECOUT energy (Stage A's `g_ecin_e == 0` and
+  `g_ecout_e == 0`); `pcal_ecal` otherwise. `same`: both photons of the pair have the same PCAL
+  sector (`g_sector`); `different` otherwise. In a mixed-category pair each photon uses its own
+  category's curve.
+- `enabled` (default `false`): the switch. Applied only in `stageB_bin`, AFTER pairing: photons are
+  paired as reconstructed, then both photons of each pair (same-event and mixed-event) are corrected
+  and the pair recombined. Stage A's photon cuts, the pairing itself and `make_grid` use the
+  uncorrected energy. With it on, the slims must carry `g_sector`, `g_ecin_e`, `g_ecout_e` (Stage A
+  v1.2.0 or later). Stage B prints whether it is on and stamps `photon_energy_correction` into its
+  provenance.
 - `Cuts::load` refuses coefficients for which corr(E) <= 0 anywhere from `photon.min_energy_gev` to
   the beam energy.
+- v1.1.0 had one (a, b, c) per target, applied to every photon before pairing; replaced in v1.3.0.
 
 ## Format
 

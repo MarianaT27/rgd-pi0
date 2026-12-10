@@ -20,6 +20,12 @@ struct Photon {
     double px{}, py{}, pz{};
     double e_gamma_deg{};  ///< angle to the scattered electron, DEGREES
 
+    /// v1.3.0, read only by the photon energy correction (core/PhotonEnergyCorrection.hpp):
+    /// the PCAL sector (1-6, Stage A's g_sector; 0 = not filled) and whether the photon has
+    /// no ECIN and no ECOUT energy (Stage A's g_ecin_e == 0 and g_ecout_e == 0).
+    int sector{0};
+    bool pcal_only{false};
+
     /// \return |p| in GeV.
     [[nodiscard]] double p() const { return std::sqrt(px * px + py * py + pz * pz); }
 

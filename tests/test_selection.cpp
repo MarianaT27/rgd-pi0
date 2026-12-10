@@ -1490,3 +1490,35 @@ TEST_CASE("the inbending SF table is the common aspects note's Table 23 'Average
                    WithinRel(r.as + r.bs * p + r.cs * p * p + r.ds * p * p * p, 1e-12));
     }
 }
+
+// v1.3.0: the shipped photon energy correction is Table 2 of "Photon energy corrections for RG-D"
+// (2026-12-08), four curves per target and polarity, OFF by default. Spot checks, one per corner.
+TEST_CASE("cuts.json: photon energy correction, Table 2 values, off by default", "[config][ecorr]") {
+    const pi0::Cuts& ob = shipped_cuts();
+    const pi0::Cuts& ib = shipped_ib_cuts();
+    CHECK_FALSE(ob.photon_energy_correction.enabled);
+    CHECK_FALSE(ib.photon_energy_correction.enabled);
+    CHECK_FALSE(ob.photon_energy_correction_for("LD2").enabled);
+    CHECK_FALSE(ob.photon_energy_correction_for("LD2").pcal_only_same.enabled);
+
+    const pi0::PhotonEnergyCorrection a = ob.photon_energy_correction_for("LD2").pcal_only_same;
+    CHECK(a.a == 1.0218);
+    CHECK(a.b == -0.0329);
+    CHECK(a.c == -0.00973);
+    const pi0::PhotonEnergyCorrection b = ob.photon_energy_correction_for("CxC").pcal_only_different;
+    CHECK(b.a == 0.9207);
+    CHECK(b.b == 0.0297);
+    CHECK(b.c == -0.00228);
+    const pi0::PhotonEnergyCorrection c = ob.photon_energy_correction_for("Cu").pcal_ecal_different;
+    CHECK(c.a == 0.9802);
+    CHECK(c.b == 0.0290);
+    CHECK(c.c == -0.00053);
+    const pi0::PhotonEnergyCorrection d = ib.photon_energy_correction_for("Sn").pcal_ecal_different;
+    CHECK(d.a == 0.9590);
+    CHECK(d.b == 0.0529);
+    CHECK(d.c == -0.00902);
+    const pi0::PhotonEnergyCorrection e = ib.photon_energy_correction_for("Cu").pcal_ecal_same;
+    CHECK(e.a == 1.0025);
+    CHECK(e.b == 0.0339);
+    CHECK(e.c == -0.02084);
+}
