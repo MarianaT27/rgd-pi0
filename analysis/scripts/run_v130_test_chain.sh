@@ -31,7 +31,7 @@ set -euo pipefail
 cd /work/clas12/mtenorio/rgd-pi0
 
 IN=/volatile/clas12/mtenorio/pi0/rgd-pi0/farm_v120_test   # Stage A output (input to C)
-OUT=analysis/v130_test                                     # everything this script writes
+OUT=${OUT:-analysis/v130_test}                             # everything this script writes (override: OUT=...)
 GA=config/binning/grid_A_q2_xb.json
 GB=config/binning/grid_B_z_pt2.json
 stamp() { echo; echo "=== $(date '+%F %T')  $* ==="; }
@@ -56,7 +56,7 @@ python3 -c "
 import json
 d = json.load(open('config/cuts.json'))
 for p in ('outbending', 'inbending'):
-    d['polarities'][p]['photon_energy_correction']['enabled'] = True
+        d['polarities'][p]['photon_energy_correction']['enabled'] = ${ENABLED:-True}
 json.dump(d, open('$OUT/config/cuts.json', 'w'), indent=2)
 "
 CFG=$OUT/config/cuts.json

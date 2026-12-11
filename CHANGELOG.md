@@ -3,6 +3,39 @@
 One entry per patch, newest first. The version is the one in `meson.build` and
 `python/pi0/__init__.py`, and the git tag of the commit that applies the patch.
 
+## v1.4.0 (2026-12-10), patch `v1.4.0.patch`
+
+Applies on top of v1.3.0. Stage B now also stores the pT2 moments of the MIXED-EVENT pairs, so
+the combinatorial background's pT2 can be taken from the mixed events (note eq. 8.6, and the
+Lambda-note method, CLAS6 EG2 Lambda analysis note v1, sec. 4.3). No existing tree or column
+changes: every result from v1.3.0 is reproduced bit for bit, and Python older than v1.4.0 still
+reads the new files. No `cuts.json` change.
+
+### Added: `ptb3d` columns `mixed_counts`, `mixed_sum_pt2`, `mixed_sum_pt4`
+- Per (3D bin, m_gg bin), like the same-event `counts`, `sum_pt2`, `sum_pt4`.
+- Filled in `stageB_bin` pass 1 for every mixed pair that is binned into `spectra/n_mixed`, at
+  the same place, with one entry per pair and the pair's own pT2 computed against THIS event's
+  virtual photon (the value already used to choose its 4D bin). Compensated (Neumaier) sums,
+  merged in partition order like the same-event ones, so thread-count independent.
+- They are the background's moments, never an abscissa: `spectra/sum_*` and the same-event
+  `ptb3d` columns are untouched by mixed pairs, as before.
+- Tree title and the `schema` and `threading` provenance strings list them.
+
+### Added: reading and checking them in Python (`pi0.io`)
+- `StageBData.ptb_mixed_counts`, `ptb_mixed_sum_pt2`, `ptb_mixed_sum_pt4`, shape (n_3d, n_mgg);
+  `None` for a file written before v1.4.0.
+- `check_ptb_mixed` (called by `load`): `mixed_counts` must equal `n_mixed` summed over i_pt2,
+  and the three columns must be all present or all absent; otherwise `SchemaError`.
+- Nothing uses them yet: `pi0.broadening` is unchanged (the background-subtraction methods
+  come next).
+
+### Tests
+- `python/tests/test_ptb_mixed.py`: pre-v1.4.0 file accepted; consistent counts accepted;
+  one count off refused; partial columns refused.
+
+### Docs
+- `README.md`: the `ptb3d` row of the output table.
+
 ## v1.3.0 (2026-12-10), patch `v1.3.0.patch`
 
 Applies on top of v1.2.0. The photon energy correction in Stage B is now the categorized one: one

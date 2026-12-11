@@ -335,7 +335,7 @@ Three properties make chaining safe, all of them checked:
 | Tree | Rows | Contents |
 | --- | --- | --- |
 | `spectra` | dense, 1400 × 200 | `bin4d, imgg, n_same, n_mixed, sum_q2, sum_xb, sum_z, sum_pt2` — the kinematic sums are **same-event only**. |
-| `ptb3d` | dense, 280 × 200 | `bin3d, imgg, counts, sum_pt2, sum_pt4` — binned in $m_{\gamma\gamma}$ so $\Delta\langle p_T^2\rangle$ can be sideband-subtracted. |
+| `ptb3d` | dense, 280 × 200 | `bin3d, imgg, counts, sum_pt2, sum_pt4` (same-event pairs) and, since v1.4.0, `mixed_counts, mixed_sum_pt2, mixed_sum_pt4` (mixed-event pairs, the combinatorial background's $p_T^2$ moments) — binned in $m_{\gamma\gamma}$ so $\Delta\langle p_T^2\rangle$ can be background-subtracted. |
 | `n_dis` | 56 | `cell_a, n_dis` — filled **once per event**, not per π⁰. The $R_A$ denominator. |
 | `bsa` | **sparse** | `bin4d, imgg, iphi, helicity, counts`. Decode **via the index columns**; a positional read is silently wrong. |
 

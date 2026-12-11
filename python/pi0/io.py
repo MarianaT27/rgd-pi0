@@ -143,6 +143,12 @@ class StageBData:
         nothing (``provenance/abscissa.mixed_excluded``).
     ptb_counts, ptb_sum_pt2, ptb_sum_pt4 : numpy.ndarray
         Shape ``(n_3d, n_mgg)``. Same-event only, as above.
+    ptb_mixed_counts, ptb_mixed_sum_pt2, ptb_mixed_sum_pt4 : numpy.ndarray or None
+        Shape ``(n_3d, n_mgg)``. The MIXED-EVENT pairs' pT2 moments (Stage B
+        v1.4.0+), filled where and when ``n_mixed`` is, with the mixed pair's
+        own pT2: the combinatorial background's moments, never an abscissa.
+        ``ptb_mixed_counts`` is checked on load to be the ``i_pt2`` projection
+        of ``n_mixed``. ``None`` for a file written before v1.4.0.
     n_dis : numpy.ndarray
         Shape ``(n_a,)``, integer. Inclusive DIS events per Grid A cell, filled
         once per event. The normalisation denominator.
@@ -181,6 +187,9 @@ class StageBData:
     blockers: list[Blocker] = field(default_factory=list)
     bsa_pol: NDArray[np.int64] | None = None
     runs: dict[str, NDArray] | None = None
+    ptb_mixed_counts: NDArray[np.int64] | None = None
+    ptb_mixed_sum_pt2: NDArray[np.float64] | None = None
+    ptb_mixed_sum_pt4: NDArray[np.float64] | None = None
 
     @property
     def target(self) -> str:
@@ -212,7 +221,8 @@ class StageBData:
     def mixed_3d(self) -> NDArray[np.int64]:
         """Project the 4D mixed spectrum onto the 3D (Q2, xB, z) bins.
 
-        Stage B writes no mixed-event spectrum for ``ptb3d``, but ``ptb3d`` is
+        ``ptb3d`` carries mixed-event pT2 MOMENTS since v1.4.0 (``mixed_*``),
+        but its 3D mixed spectrum is taken from here either way. ``ptb3d`` is
         exactly the ``i_pt2`` projection of ``spectra`` (verified: its
         ``counts`` equal ``n_same`` summed over ``i_pt2``, and its ``sum_pt2``
         likewise). So the mixed background for a 3D bin is the 4D mixed
@@ -579,6 +589,9 @@ def load(
         ptb_counts=ptb["counts"].astype(np.int64).reshape(b.n_3d, n_mgg),
         ptb_sum_pt2=ptb["sum_pt2"].astype(np.float64).reshape(b.n_3d, n_mgg),
         ptb_sum_pt4=ptb["sum_pt4"].astype(np.float64).reshape(b.n_3d, n_mgg),
+        ptb_mixed_counts=_ptb_opt(ptb, "mixed_counts", np.int64, b.n_3d, n_mgg),
+        ptb_mixed_sum_pt2=_ptb_opt(ptb, "mixed_sum_pt2", np.float64, b.n_3d, n_mgg),
+        ptb_mixed_sum_pt4=_ptb_opt(ptb, "mixed_sum_pt4", np.float64, b.n_3d, n_mgg),
         n_dis=n_dis,
         bsa=bsa,
         bsa_pol=bsa_pol,
@@ -597,8 +610,40 @@ def load(
             f"trees describe different samples, so the 3D bins cannot borrow the 4D mixed "
             f"spectrum and the pT2 moments cannot be sideband-subtracted."
         )
+    check_ptb_mixed(data, path)
 
     return data
+
+
+def _ptb_opt(ptb: dict, name: str, dtype: type, n_3d: int, n_mgg: int) -> NDArray | None:
+    """A v1.4.0 ``ptb3d`` column reshaped to ``(n_3d, n_mgg)``, or ``None`` if the file predates it."""
+    if name not in ptb:
+        return None
+    return ptb[name].astype(dtype).reshape(n_3d, n_mgg)
+
+
+def check_ptb_mixed(data: "StageBData", path: str | Path = "") -> None:
+    """Refuse a file whose mixed-event pT2 moments do not match its mixed spectrum.
+
+    Stage B (v1.4.0+) fills ``ptb3d/mixed_*`` at the same place, and for the same
+    pairs, as ``spectra/n_mixed``, so ``mixed_counts`` must equal ``n_mixed``
+    summed over ``i_pt2``. If it does not, the mixed moments describe a different
+    sample from the mixed spectrum that normalises them (alpha), and subtracting
+    one with the other is invalid. The three columns are all present or all
+    absent. A file written before v1.4.0 (all absent) passes.
+    """
+    cols = (data.ptb_mixed_counts, data.ptb_mixed_sum_pt2, data.ptb_mixed_sum_pt4)
+    present = [c is not None for c in cols]
+    if not any(present):
+        return
+    if not all(present):
+        raise SchemaError(f"{path}: ptb3d has only some of mixed_counts/mixed_sum_pt2/mixed_sum_pt4.")
+    if not np.array_equal(data.mixed_3d(), data.ptb_mixed_counts):
+        raise SchemaError(
+            f"{path}: ptb3d/mixed_counts is NOT the i_pt2 projection of spectra/n_mixed. The mixed "
+            f"pT2 moments and the mixed spectrum describe different samples, so the moments cannot be "
+            f"background-subtracted with them."
+        )
 
 
 _VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])")  # also matches "v0.2.1"

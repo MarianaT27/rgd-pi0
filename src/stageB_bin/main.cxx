@@ -773,6 +773,14 @@ struct Ptb3dCell {
     std::int64_t counts{};
     double sum_pt2{};
     double sum_pt4{};
+    // v1.4.0: the MIXED-EVENT pairs of the same cell, filled exactly where and
+    // when spectra.n_mixed is (one entry per binned mixed pair), with the mixed
+    // pair's own pT2 computed against THIS event's virtual photon. For the
+    // combinatorial-background moments only (note eq. 8.6, the Lambda-note
+    // method): never an abscissa, never mixed into the same-event sums above.
+    std::int64_t mixed_counts{};
+    double mixed_sum_pt2{};
+    double mixed_sum_pt4{};
 };
 
 // ---------------------------------------------------------------------------
@@ -815,11 +823,17 @@ struct Ptb3dPartial {
     std::int64_t counts{};
     pi0::NeumaierSum sum_pt2;
     pi0::NeumaierSum sum_pt4;
+    std::int64_t mixed_counts{};  ///< v1.4.0, see Ptb3dCell
+    pi0::NeumaierSum mixed_sum_pt2;
+    pi0::NeumaierSum mixed_sum_pt4;
 
     void merge(const Ptb3dPartial& o) {
         counts += o.counts;
         sum_pt2.merge(o.sum_pt2);
         sum_pt4.merge(o.sum_pt4);
+        mixed_counts += o.mixed_counts;
+        mixed_sum_pt2.merge(o.mixed_sum_pt2);
+        mixed_sum_pt4.merge(o.mixed_sum_pt4);
     }
 };
 
@@ -1460,6 +1474,23 @@ int main(int argc, char* argv[]) {
                         ++out.spectra[static_cast<std::size_t>(bin4d) * static_cast<std::size_t>(n_mgg) +
                                       static_cast<std::size_t>(imgg)]
                               .n_mixed;
+
+                        // v1.4.0: the mixed pair's pT2 moments, per (3D bin, m_gg
+                        // bin), in their OWN columns of ptb3d (mixed_*). This is the
+                        // combinatorial background's pT2, for subtracting it from
+                        // the same-event moments (note eq. 8.6) or for its own
+                        // broadening (Lambda note sec. 4.3). It is not an abscissa:
+                        // the same-event sums above and in ptb3d stay untouched.
+                        // Same 3D lookup as the same-event fill, so mixed_counts is
+                        // the i_pt2 projection of n_mixed (checked by pi0.io).
+                        const int bin3d = binning.find_3d(q2, a_y, s.z);
+                        if (bin3d >= 0) {
+                            Ptb3dPartial& t = out.ptb[static_cast<std::size_t>(bin3d) * static_cast<std::size_t>(n_mgg) +
+                                                      static_cast<std::size_t>(imgg)];
+                            ++t.mixed_counts;
+                            t.mixed_sum_pt2.add(s.pt2);
+                            t.mixed_sum_pt4.add(s.pt2 * s.pt2);
+                        }
                     }
                 }
             }
@@ -1548,6 +1579,9 @@ int main(int argc, char* argv[]) {
             ptb[i].counts = total.ptb[i].counts;
             ptb[i].sum_pt2 = total.ptb[i].sum_pt2.value();
             ptb[i].sum_pt4 = total.ptb[i].sum_pt4.value();
+            ptb[i].mixed_counts = total.ptb[i].mixed_counts;
+            ptb[i].mixed_sum_pt2 = total.ptb[i].mixed_sum_pt2.value();
+            ptb[i].mixed_sum_pt4 = total.ptb[i].mixed_sum_pt4.value();
         }
         n_dis = std::move(total.n_dis);
         bsa = std::move(total.bsa);
@@ -1688,17 +1722,21 @@ int main(int argc, char* argv[]) {
         // --- ptb3d: per (3D bin, m_gg bin) -----------------------------------
         {
             int b_bin3d = 0, b_imgg = 0;
-            std::int64_t b_counts = 0;
-            double b_sum_pt2 = 0, b_sum_pt4 = 0;
+            std::int64_t b_counts = 0, b_mixed_counts = 0;
+            double b_sum_pt2 = 0, b_sum_pt4 = 0, b_mixed_sum_pt2 = 0, b_mixed_sum_pt4 = 0;
 
             auto* t = new TTree("ptb3d",
-                                "pT-broadening sums per (3D bin = Grid A cell x z bin, m_gg bin). SAME-EVENT ONLY; "
-                                "sideband-subtract these exactly like the yield");
+                                "pT-broadening sums per (3D bin = Grid A cell x z bin, m_gg bin). counts/sum_pt2/"
+                                "sum_pt4: SAME-EVENT pairs. mixed_counts/mixed_sum_pt2/mixed_sum_pt4 (v1.4.0): "
+                                "MIXED-EVENT pairs, the combinatorial background's pT2 moments");
             t->Branch("bin3d", &b_bin3d, "bin3d/I");
             t->Branch("imgg", &b_imgg, "imgg/I");
             t->Branch("counts", &b_counts, "counts/L");
             t->Branch("sum_pt2", &b_sum_pt2, "sum_pt2/D");
             t->Branch("sum_pt4", &b_sum_pt4, "sum_pt4/D");
+            t->Branch("mixed_counts", &b_mixed_counts, "mixed_counts/L");
+            t->Branch("mixed_sum_pt2", &b_mixed_sum_pt2, "mixed_sum_pt2/D");
+            t->Branch("mixed_sum_pt4", &b_mixed_sum_pt4, "mixed_sum_pt4/D");
 
             for (int b = 0; b < n3d; ++b) {
                 for (int m = 0; m < n_mgg; ++m) {
@@ -1709,6 +1747,9 @@ int main(int argc, char* argv[]) {
                     b_counts = c.counts;
                     b_sum_pt2 = c.sum_pt2;
                     b_sum_pt4 = c.sum_pt4;
+                    b_mixed_counts = c.mixed_counts;
+                    b_mixed_sum_pt2 = c.mixed_sum_pt2;
+                    b_mixed_sum_pt4 = c.mixed_sum_pt4;
                     t->Fill();
                 }
             }
@@ -2086,13 +2127,13 @@ int main(int argc, char* argv[]) {
                      " events each). THE OUTPUT DOES NOT DEPEND ON THE THREAD COUNT. Pass 1 splits the event stream "
                      "into a FIXED number of partitions decided ONLY by the event count (pi0::partition_count over "
                      "the events pass 0 read), never by --threads. Each partition sums its kinematic partials "
-                     "(spectra sum_q2/xb/z/pt2, ptb sum_pt2/pt4) IN ENTRY ORDER with a compensated (Neumaier) "
+                     "(spectra sum_q2/xb/z/pt2, ptb sum_pt2/pt4 and mixed_sum_pt2/pt4) IN ENTRY ORDER with a compensated (Neumaier) "
                      "accumulator, and the partition partials are merged in PARTITION-INDEX ORDER, carrying each "
                      "partial's compensation. A sum therefore never crosses a partition boundary, so every branch of "
                      "every tree is BIT-IDENTICAL for any --threads value, including 1 and including no threads at "
                      "all; threads only decide how many partitions run at once. RDataFrame's implicit MT is "
                      "deliberately NOT used -- it splits by cluster and merges in a nondeterministic order. Integer "
-                     "counts (n_same, n_mixed, n_dis, the ptb counts, the BSA histogram) are order-independent and "
+                     "counts (n_same, n_mixed, n_dis, the ptb counts and mixed_counts, the BSA histogram) are order-independent and "
                      "are simply summed. ONE-TIME SHIFT: moving from the former naive double sum to this compensated "
                      "sum changes sum_q2 et al. in their last bits, once, to the MORE accurate value; it is detectable "
                      "via this stage's code_version and the config hash.");
@@ -2173,7 +2214,8 @@ int main(int argc, char* argv[]) {
         prov.add("schema",
                  "4 TTrees of flat scalar branches, readable by uproot without ROOT. "
                  "spectra(bin4d, imgg, n_same, n_mixed, sum_q2, sum_xb, sum_z, sum_pt2); "
-                 "ptb3d(bin3d, imgg, counts, sum_pt2, sum_pt4); "
+                 "ptb3d(bin3d, imgg, counts, sum_pt2, sum_pt4, mixed_counts, mixed_sum_pt2, mixed_sum_pt4) "
+                 "[counts/sum_*: same-event pairs; mixed_*: mixed-event pairs, v1.4.0]; "
                  "n_dis(cell_a, n_dis); "
                  "bsa(bin4d, imgg, iphi, helicity, counts). "
                  "spectra/ptb3d/n_dis are DENSE and in index order; `bsa` is SPARSE (zero-count cells omitted). "
